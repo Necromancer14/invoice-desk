@@ -506,51 +506,88 @@ class Desk:
     def _step(self, trace: list, name: str, t0: float, detail: str = "", ok: bool = True) -> None:
         trace.append(dict(step=name, ms=int((time.time() - t0) * 1000), ok=ok, detail=detail, at=self._now()))
 
-    def process(self, rid: int, llm: dict | None = None) -> None:
+    def start_run(self, rid: int) -> list | None:
+        """Mark a queued run as processing. Returns its trace so far (the ingest step), or None when there is no such run."""
         row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
         if not row:
-            return
-        trace: list = [dict(step="ingest", ms=0, ok=True, detail=f"{row['filename']} · {row['size']} bytes · {row['content_type']}", at=row["created_at"])]
+            return None
         self.db.run("UPDATE runs SET status='processing', updated_at=? WHERE id=?", (self._now(), rid))
+        return [dict(step="ingest", ms=0, ok=True, detail=f"{row['filename']} · {row['size']} bytes · {row['content_type']}", at=row["created_at"])]
+
+    def read_invoice(self, rid: int, llm: dict | None = None, trace: list | None = None) -> tuple[dict, dict]:
+        """Read one stored invoice: the extractor, then a QR scan for images and PDFs. Returns (fields, extraction meta).
+        Steps taken are appended to trace when one is given. An AI failure falls back to the rule-based reader."""
+        row = self.db.one("SELECT * FROM runs WHERE id=?", (rid,))
+        if not row:
+            raise DeskError("run not found", 404)
+        trace = [] if trace is None else trace
+        t0 = time.time()
+        ext = None
+        notes: list = []
+        try:
+            # UBL XML is read directly whatever the reading mode: the fields are already structured
+            extractor = UblExtractor() if row["content_type"] == XML else self.extractor_factory(row["mode"], llm)
+            ext = extractor.extract(row["blob"], row["content_type"], row["filename"])
+            self._step(trace, "extract", t0, f"{ext.extractor} · confidence {ext.confidence}")
+        except NeedsVision as exc:
+            ext = Extraction(empty_fields(), 0.0, {}, [f"Could not read automatically: {exc}. Switch to an AI model or key it in."], "rule-based")
+            self._step(trace, "extract", t0, str(exc), ok=False)
+        except (DeskError, XmlError):
+            raise
+        except Exception as exc:
+            if row["mode"] != "ai":
+                raise
+            self._step(trace, "extract", t0, f"AI call failed ({str(exc)[:140] or type(exc).__name__}); falling back to rule-based", ok=False)
+            notes.append("The AI call failed, so the built-in reader was used instead")
+            try:
+                ext = RuleBasedExtractor().extract(row["blob"], row["content_type"], row["filename"])
+            except NeedsVision as nv:
+                ext = Extraction(empty_fields(), 0.0, {}, [f"Could not read automatically: {nv}"], "rule-based")
+        ext.notes = list(ext.notes or []) + notes
+        if not ext.fields.get("qr_payload") and (row["content_type"] in IMAGE_TYPES or row["content_type"] == "application/pdf"):
+            tq = time.time()
+            try:
+                found = find_in_file(row["blob"], row["content_type"])
+            except Exception as exc:  # noqa: BLE001 - an unreadable image only means no QR was read
+                found = None
+                self._step(trace, "qr", tq, f"could not look for a QR code: {type(exc).__name__}", ok=False)
+            else:
+                self._step(trace, "qr", tq, "QR code read from the image" if found else "no readable QR code found", ok=bool(found))
+            if found:
+                ext.fields["qr_payload"] = found
+        fields = {k: ext.fields.get(k) for k in FIELDS}
+        meta = dict(confidence=ext.confidence, field_confidence=ext.field_confidence, notes=ext.notes, extractor=ext.extractor,
+                    model=ext.model, tokens_in=ext.tokens_in, tokens_out=ext.tokens_out, latency_ms=ext.latency_ms)
+        return fields, meta
+
+    def save_outcome(self, rid: int, fields: dict, meta: dict, results: list, decision: str, trace: list,
+                     audit: bool = True) -> None:
+        """Store a run's outcome: status, fields, extraction, results, rules version and trace, then the decision audit row.
+        audit=False stores the state without the audit row (a provisional save before the final one)."""
+        done = self._now()                                # one moment for the outcome and its audit row
+        self.db.run("UPDATE runs SET status=?, fields=?, extraction=?, results=?, rules_version=?, trace=?, updated_at=?, "
+                    "decided_at=? WHERE id=?",
+                    (decision, dumps(fields), dumps(meta), dumps(results), self.rules_version(), dumps(trace), done,
+                     done if decision != "needs_review" else None, rid))
+        if audit:
+            self.audit("system", "run.decision", str(rid), decision, ts=done)
+
+    def fail_run(self, rid: int, trace: list, exc: Exception) -> None:
+        self._step(trace, "error", time.time(), f"{type(exc).__name__}: {exc}"[:300], ok=False)
+        failed_at = self._now()
+        self.db.run("UPDATE runs SET status='failed', error=?, trace=?, updated_at=?, decided_at=? WHERE id=?",
+                    (friendly_error(exc), dumps(trace), failed_at, failed_at, rid))
+        self.audit("system", "run.failed", str(rid), str(exc)[:200], ts=failed_at)
+
+    def process(self, rid: int, llm: dict | None = None) -> None:
+        trace = self.start_run(rid)
+        if trace is None:
+            return
         s = self.settings()
         try:
-            t0 = time.time()
-            ext = None
-            notes: list = []
-            try:
-                # UBL XML is read directly whatever the reading mode: the fields are already structured
-                extractor = UblExtractor() if row["content_type"] == XML else self.extractor_factory(row["mode"], llm)
-                ext = extractor.extract(row["blob"], row["content_type"], row["filename"])
-                self._step(trace, "extract", t0, f"{ext.extractor} · confidence {ext.confidence}")
-            except NeedsVision as exc:
-                ext = Extraction(empty_fields(), 0.0, {}, [f"Could not read automatically: {exc}. Switch to an AI model or key it in."], "rule-based")
-                self._step(trace, "extract", t0, str(exc), ok=False)
-            except (DeskError, XmlError):
-                raise
-            except Exception as exc:
-                if row["mode"] != "ai":
-                    raise
-                self._step(trace, "extract", t0, f"AI call failed ({str(exc)[:140] or type(exc).__name__}); falling back to rule-based", ok=False)
-                notes.append("The AI call failed, so the built-in reader was used instead")
-                try:
-                    ext = RuleBasedExtractor().extract(row["blob"], row["content_type"], row["filename"])
-                except NeedsVision as nv:
-                    ext = Extraction(empty_fields(), 0.0, {}, [f"Could not read automatically: {nv}"], "rule-based")
-            ext.notes = list(ext.notes or []) + notes
-            if not ext.fields.get("qr_payload") and (row["content_type"] in IMAGE_TYPES or row["content_type"] == "application/pdf"):
-                tq = time.time()
-                try:
-                    found = find_in_file(row["blob"], row["content_type"])
-                except Exception as exc:  # noqa: BLE001 - an unreadable image only means no QR was read
-                    found = None
-                    self._step(trace, "qr", tq, f"could not look for a QR code: {type(exc).__name__}", ok=False)
-                else:
-                    self._step(trace, "qr", tq, "QR code read from the image" if found else "no readable QR code found", ok=bool(found))
-                if found:
-                    ext.fields["qr_payload"] = found
-            fields = {k: ext.fields.get(k) for k in FIELDS}
+            fields, meta = self.read_invoice(rid, llm, trace)
             t1 = time.time()
-            results = run_rules(self.rules(), fields, self._ctx(rid, ext.confidence))
+            results = run_rules(self.rules(), fields, self._ctx(rid, meta["confidence"]))
             decision = decide(results)
             fails = [x["name"] for x in results if x["status"] == "fail"]
             self._step(trace, "validate", t1, f"{len(results)} rules, {len(fails)} failed" + (f": {', '.join(fails)}" if fails else ""))
@@ -559,20 +596,9 @@ class Desk:
                 self._step(trace, "route", time.time(), "auto-approve is switched off, sent to review")
             else:
                 self._step(trace, "route", time.time(), {"approved": "auto-approved", "needs_review": "sent to human review", "rejected": "rejected automatically"}[decision])
-            meta = dict(confidence=ext.confidence, field_confidence=ext.field_confidence, notes=ext.notes, extractor=ext.extractor,
-                        model=ext.model, tokens_in=ext.tokens_in, tokens_out=ext.tokens_out, latency_ms=ext.latency_ms)
-            done = self._now()                                # one moment for the outcome and its audit row
-            self.db.run("UPDATE runs SET status=?, fields=?, extraction=?, results=?, rules_version=?, trace=?, updated_at=?, "
-                        "decided_at=? WHERE id=?",
-                        (decision, dumps(fields), dumps(meta), dumps(results), self.rules_version(), dumps(trace), done,
-                         done if decision != "needs_review" else None, rid))
-            self.audit("system", "run.decision", str(rid), decision, ts=done)
+            self.save_outcome(rid, fields, meta, results, decision, trace)
         except Exception as exc:
-            self._step(trace, "error", time.time(), f"{type(exc).__name__}: {exc}"[:300], ok=False)
-            failed_at = self._now()
-            self.db.run("UPDATE runs SET status='failed', error=?, trace=?, updated_at=?, decided_at=? WHERE id=?",
-                        (friendly_error(exc), dumps(trace), failed_at, failed_at, rid))
-            self.audit("system", "run.failed", str(rid), str(exc)[:200], ts=failed_at)
+            self.fail_run(rid, trace, exc)
 
     # ------------------------------------------------------------------ reads
     @staticmethod
