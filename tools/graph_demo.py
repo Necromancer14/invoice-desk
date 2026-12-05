@@ -9,6 +9,7 @@ Commands (from the repo root, needs the graph extra: py -m pip install -e ".[gra
   py tools/graph_demo.py pending                 list paused runs, their failed checks and the copilot's suggestion
   py tools/graph_demo.py show <id>               print the interrupt payload of one paused run
   py tools/graph_demo.py resume <id> approve|reject [--note TEXT] [--actor NAME] [--edit field=value ...]
+  py tools/graph_demo.py stream <sample>         one sample through a fresh in-memory graph, step by step (stream_mode="updates")
   py tools/graph_demo.py reset                   delete both files and start again
 """
 from __future__ import annotations
@@ -114,6 +115,42 @@ def _resume(desk, graph, args, edits) -> None:
     print(f"audit: {last['ts']}  {last['actor']}  {last['action']}  {last['detail']}")
 
 
+def _short(v, width: int = 60) -> str:
+    """A value on one short line: long text and big structures are cut or summarised."""
+    if isinstance(v, list):
+        return f"[{len(v)} item{'s' if len(v) != 1 else ''}]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(list(v)[:4]) + (", ..." if len(v) > 4 else "") + "}"
+    text = str(v).replace("\n", " ")
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def cmd_stream(args) -> None:
+    """One sample through a fresh graph (in-memory desk, in-memory checkpointer: your demo files are not touched),
+    printing each step as it happens: the node and the keys it changed."""
+    from langgraph.checkpoint.memory import InMemorySaver
+    from invoice_desk.graph.runner import thread
+    name = args.sample if "." in args.sample else next(
+        (it["file"] for it in load_answers()["invoices"] if it["file"].rsplit(".", 1)[0] == args.sample), args.sample)
+    path = SAMPLES / name
+    if not path.is_file():
+        sys.exit(f"no sample named {args.sample!r} in {SAMPLES}")
+    desk = Desk(":memory:", today=date.fromisoformat(load_answers()["as_of"]), sync=True, seed_vendors=True)
+    graph = build_graph(desk, InMemorySaver())
+    rid = desk.submit(name, path.read_bytes(), guess_type(name, None), "graph-demo", mode="rules", defer=True)
+    trace = desk.start_run(rid)
+    first = dict(run_id=rid, filename=name, mode="rules", trace=trace)
+    print(f"{name}  (run {rid})")
+    for n, update in enumerate(graph.stream(first, thread(rid), stream_mode="updates"), 1):
+        for node, changed in update.items():
+            if node == "__interrupt__":
+                print(f"{n:>2}. PAUSED at human_review, waiting for a person")
+                continue
+            keys = ", ".join(f"{k}={_short(v)}" for k, v in (changed or {}).items() if k != "trace")
+            print(f"{n:>2}. {node:<13} {keys}")
+    print(f"stored status: {desk.get_run(rid)['status']}")
+
+
 def cmd_reset(args) -> None:
     for base in (DEMO_DB, checkpoint_path()):
         for p in (base, Path(f"{base}-wal"), Path(f"{base}-shm")):
@@ -138,9 +175,12 @@ def main(argv=None) -> None:
     p.add_argument("--note", default="", help="required for reject")
     p.add_argument("--actor", default="demo-reviewer", help="who decided; recorded in the audit log")
     p.add_argument("--edit", action="append", metavar="FIELD=VALUE", help="correct a field (repeatable)")
+    p = sub.add_parser("stream", help="run one sample through a fresh graph and print each step")
+    p.add_argument("sample", help="a sample file name, e.g. inv-001.png (the extension may be left off)")
     sub.add_parser("reset", help="delete the demo database and the checkpoint file")
     args = ap.parse_args(argv)
-    dict(load=cmd_load, pending=cmd_pending, show=cmd_show, resume=cmd_resume, reset=cmd_reset)[args.cmd](args)
+    dict(load=cmd_load, pending=cmd_pending, show=cmd_show, resume=cmd_resume, stream=cmd_stream,
+         reset=cmd_reset)[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -317,6 +317,23 @@ def test_graph_demo_cli_round_trip(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "demo.sqlite").exists() and not (tmp_path / "cp.sqlite").exists()
 
 
+def test_graph_demo_stream_prints_each_step(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("graph_demo", Path(__file__).resolve().parents[1] / "tools" / "graph_demo.py")
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+    monkeypatch.setattr(demo, "DEMO_DB", tmp_path / "demo.sqlite")
+    demo.main(["stream", "inv-083"])                       # extension may be left off
+    out = capsys.readouterr().out
+    steps = [line.split()[1] for line in out.splitlines() if line[:2].strip().isdigit()]
+    assert steps[:4] == ["extract", "check", "copilot", "queue_review"]
+    assert "PAUSED at human_review" in out and "stored status: needs_review" in out
+    assert not (tmp_path / "demo.sqlite").exists()         # a fresh in-memory graph: no demo files touched
+    with pytest.raises(SystemExit, match="no sample"):
+        demo.main(["stream", "nope.txt"])
+
+
 def test_db_transaction_commits_together_or_not_at_all(tmp_path):
     db = DB(str(tmp_path / "t.sqlite"))
     with pytest.raises(RuntimeError):
