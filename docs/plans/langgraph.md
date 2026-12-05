@@ -165,6 +165,44 @@ Tests: `tests/test_engine.py` runs the key API tests under both engines (submit,
 - **Durable execution**: a run outlives the process that started it. Every step is checkpointed, so after a restart (or a crash) the graph continues from the last saved step instead of from the beginning. Here a paused run can be resumed from a new terminal with `tools/graph_demo.py`, and `start` carries a half-finished thread on from its last checkpoint. `test_a_paused_run_survives_a_restart` and `test_a_crash_inside_the_copilot_leaves_nothing_and_a_second_start_carries_on` in `tests/test_graph_hitl.py` check it.
 - **Node re-runs from the start on resume**: LangGraph does not continue from the line where `interrupt()` was called. On resume it runs the whole node again from its first line, and this time `interrupt()` returns the resume value. So anything before the call runs twice. Here `human_review` only builds the payload from the state before the call (the comment in the node explains why), and the database write it would otherwise need lives in `queue_review`, a node of its own. The same idea is behind the idempotent `copilot`, `save_outcome` and `finalize`: any node may run again.
 
+## Step 2a: a LangChain Gemini extractor
+
+Plan: add a second way to read an invoice with Gemini, built on LangChain, and let either engine use it. The point is a fair comparison of the two extractors, separate from the comparison of the two engines. Nothing about the rules, the database or the portal changes.
+
+- **Extra**: `pip install -e ".[langchain]"` (`langchain-core` and `langchain-google-genai`). The core app and the classic engine never import it; `providers.build_extractor` imports `invoice_desk/lc/extract.py` only when asked. CI installs the extra.
+- **Switch**: `INVOICE_DESK_EXTRACTOR` is `raw` (the default, the hand-built `GeminiExtractor`) or `langchain`. It applies in AI mode under either engine. With `langchain`, a provider other than Gemini gets a readable error ("Gemini only for now"). If the extra is missing the error says how to install it.
+- **Extractor**: `LangChainGeminiExtractor(llm)` builds a `ChatGoogleGenerativeAI` from the per-request model and key (temperature 0), calls `with_structured_output(InvoiceFields, include_raw=True)`, and maps the answer through the existing `normalise()` into the existing `Extraction`. The rules see the same shape as before. Its `extractor` name is `gemini-langchain`, so the two can be told apart in the run's details.
+- **Input**: images go in as image parts, PDFs as up to three rendered page images (the same `_pdf_pages_png` as the other adapters), everything else as text inside `<invoice>` tags. This differs from the raw extractor, which sends a PDF file as is. That is a real difference to keep in mind when comparing.
+- **Prompt**: the same `SYSTEM_PROMPT` as every other adapter, including the guard against instructions hidden in the document. Only the sentence about how to answer is replaced, because the structure is now enforced by the schema instead of by asking for JSON.
+- **Schema**: `InvoiceFields`, `LineItem` and `FieldConfidence` in `lc/extract.py`. Per-field confidence is a list of `{field, confidence}` rather than a free-form object, because Gemini's structured output handles lists of objects more reliably than objects with open key names.
+- **Errors**: a model answer that does not fit the schema, a blocked answer, a bad key, a rate limit and an unknown model all become a `ProviderError` with a short message. The key is replaced with `[key]` in any text that is shown, and the original exception is not chained, because it may quote the key.
+- **Tests**: `tests/test_lc_extract.py`, no network. A stub chat model returns a known `InvoiceFields`, and the same answer is also run through the raw extractor to show both give identical fields.
+- **Hands-on**: `py tools/graph_demo.py extract <sample> --stack raw|langchain` (see [Hands-on: extractors](#hands-on-extractors)).
+
+### Hands-on: extractors
+
+```powershell
+py -m pip install -e ".[graph,langchain]"
+$env:GEMINI_API_KEY = "<your key>"
+py tools/graph_demo.py extract inv-001 --stack raw
+py tools/graph_demo.py extract inv-001 --stack langchain
+```
+
+Each call reads one sample with one extractor and nothing else (no rules, no graph, nothing stored), then prints the fields, the ones that differ from the answer key, tokens in and out, and latency. The key is read from your environment and never printed.
+
+To run the app with the LangChain extractor: `$env:INVOICE_DESK_EXTRACTOR = "langchain"`, start the server, and choose Google Gemini with your key in Settings and AI mode when you upload. It works the same with `$env:INVOICE_DESK_ENGINE = "graph"`.
+
+## Glossary: LangChain
+
+- **Chat model abstraction**: one interface for talking to a chat model, whichever company makes it. You give it a list of messages (system, human, AI) and get a message back. `ChatGoogleGenerativeAI` is the Gemini implementation. The rest of the code deals with the interface, so changing the model provider changes one line. Here `LangChainGeminiExtractor` builds one from the model name and key, and a test stub replaces it.
+- **Runnable and `invoke`**: a Runnable is anything LangChain can run: a chat model, a prompt, a parser, a chain of those. They all share the same methods, and `invoke(input)` runs one call and returns the result. Because everything is a Runnable, pieces can be joined with `|` into a chain, and the result is itself a Runnable. Here `with_structured_output(...)` returns a Runnable and the extractor calls `.invoke([system, human])` on it.
+- **`with_structured_output`**: wraps a chat model so that it answers in a given shape. LangChain tells Gemini the schema, asks it to answer in that shape, and parses the reply into your type. Compare the raw extractor, which asks for JSON in the prompt and then cleans the text up by hand (`parse_json_loose`). Here it is called with `InvoiceFields`.
+- **Pydantic schema**: a Python class whose fields have types and descriptions. It does three jobs at once: it generates the JSON schema sent to the model, it checks the model's answer, and it gives the code a typed object. The `Field(description=...)` text is read by the model, so it is written as an instruction ("digits only", "never calculate it"). Here `InvoiceFields`, `LineItem` and `FieldConfidence`.
+- **`include_raw` and usage metadata**: by default `with_structured_output` returns only the parsed object, and the token counts and the model's own message are thrown away. With `include_raw=True` it returns `{"raw": the model's message, "parsed": the object or None, "parsing_error": the reason or None}`. The raw message carries `usage_metadata` (`input_tokens`, `output_tokens`), which is where the extractor gets its token counts. It also means a bad answer arrives as a value (`parsed` is `None`) instead of an exception, so it can become a readable error.
+- **Why the rule engine stays outside LangChain**: for the same reasons it stays outside the graph (see [above](#why-the-rule-engine-stays-plain-code)). LangChain is for calling a model that can be wrong and needs a schema, a retry and a parser. The rule engine is not a model call: it is deterministic code over data that people edit and audit. Putting it inside LangChain would add a dependency to the part that most needs to be simple and provable, and the app would no longer run its decisions without the extra installed. The boundary is the `Extraction`: LangChain's job ends when it has produced one, and the rules start from there.
+
 ## Next steps (not done yet)
+
+- Compare the two extractors on the sample set (accuracy, tokens, latency) and write down what was found.
 
 - AI copilot mode in the graph; it needs the key on resume, which must not go into the state.

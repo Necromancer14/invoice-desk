@@ -291,9 +291,24 @@ class OpenAICompatExtractor:
                           u.get("completion_tokens", 0) or 0, int((time.time() - t0) * 1000))
 
 
-def build_extractor(llm: dict, transport: httpx.BaseTransport | None = None, retry: RetryPolicy | None = None):
+EXTRACTOR_STACKS = ("raw", "langchain")
+
+
+def extractor_stack(stack: str | None = None) -> str:
+    """Which way of calling the model: "raw" (the hand-built adapters in this file, the default) or "langchain"
+    (lc/extract.py). Explicit argument first, then INVOICE_DESK_EXTRACTOR."""
+    s = (stack or os.environ.get("INVOICE_DESK_EXTRACTOR") or "raw").strip().lower()
+    if s not in EXTRACTOR_STACKS:
+        raise ProviderError(f"INVOICE_DESK_EXTRACTOR must be one of {', '.join(EXTRACTOR_STACKS)}, not {s!r}")
+    return s
+
+
+def build_extractor(llm: dict, transport: httpx.BaseTransport | None = None, retry: RetryPolicy | None = None,
+                    stack: str | None = None):
     """llm = {provider, key, model?}. Raises ProviderError with a message a person can act on.
-    retry: wait out 429/503 (the evaluation uses this; Claude's SDK does its own retrying)."""
+    retry: wait out 429/503 (the evaluation uses this; Claude's SDK does its own retrying).
+    stack: "raw" or "langchain"; when omitted, INVOICE_DESK_EXTRACTOR, else raw. The langchain stack reads Gemini only
+    and ignores transport and retry (LangChain makes its own calls)."""
     pid = (llm or {}).get("provider") or ""
     p = PROVIDERS.get(pid)
     if not p or (p.get("local") and os.environ.get("INVOICE_DESK_ALLOW_LOCAL") != "1"):
@@ -301,6 +316,15 @@ def build_extractor(llm: dict, transport: httpx.BaseTransport | None = None, ret
     key = (llm.get("key") or "").strip()
     if not key and not p.get("local"):
         raise ProviderError(f"{p['label']} needs an API key (add it in Settings)")
+    if extractor_stack(stack) == "langchain":
+        if p["kind"] != "gemini":
+            raise ProviderError(f"The LangChain extractor works with Google Gemini only for now, not {p['label']}. "
+                                "Pick Gemini in Settings, or unset INVOICE_DESK_EXTRACTOR.")
+        try:
+            from .lc.extract import LangChainGeminiExtractor
+        except ImportError:
+            raise ProviderError('the LangChain extractor needs the "langchain" extra: py -m pip install -e ".[langchain]"') from None
+        return LangChainGeminiExtractor(llm)
     model = (llm.get("model") or "").strip() or p["model"]
     if p["kind"] == "anthropic":
         return ClaudeExtractor(api_key=key, model=model)

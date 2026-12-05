@@ -10,6 +10,9 @@ Commands (from the repo root, needs the graph extra: py -m pip install -e ".[gra
   py tools/graph_demo.py show <id>               print the interrupt payload of one paused run
   py tools/graph_demo.py resume <id> approve|reject [--note TEXT] [--actor NAME] [--edit field=value ...]
   py tools/graph_demo.py stream <sample>         one sample through a fresh in-memory graph, step by step (stream_mode="updates")
+  py tools/graph_demo.py extract <sample> [--stack raw|langchain] [--model NAME]
+                                                 one sample through one extractor only, against the answer key
+                                                 (reads GEMINI_API_KEY from the environment; the key is never printed)
   py tools/graph_demo.py reset                   delete both files and start again
 """
 from __future__ import annotations
@@ -28,8 +31,10 @@ sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("INVOICE_DESK_AUTOCREATE", "0")
 
 from invoice_desk.desk import Desk, DeskError  # noqa: E402
-from invoice_desk.evaluation import SAMPLES, load_answers  # noqa: E402
+from invoice_desk.evaluation import SAMPLES, _same, load_answers  # noqa: E402
 from invoice_desk.extractors import guess_type  # noqa: E402
+from invoice_desk.providers import build_extractor  # noqa: E402
+from invoice_desk.schema import SCALARS  # noqa: E402
 from invoice_desk.graph.build import build_graph, checkpoint_path, open_checkpointer  # noqa: E402
 from invoice_desk.graph.runner import pending, resume, start  # noqa: E402
 
@@ -125,16 +130,22 @@ def _short(v, width: int = 60) -> str:
     return text if len(text) <= width else text[: width - 3] + "..."
 
 
+def _sample(sample: str) -> tuple[str, Path]:
+    """A sample file name (the extension may be left off) to its name and path; exits when there is no such sample."""
+    name = sample if "." in sample else next(
+        (it["file"] for it in load_answers()["invoices"] if it["file"].rsplit(".", 1)[0] == sample), sample)
+    path = SAMPLES / name
+    if not path.is_file():
+        sys.exit(f"no sample named {sample!r} in {SAMPLES}")
+    return name, path
+
+
 def cmd_stream(args) -> None:
     """One sample through a fresh graph (in-memory desk, in-memory checkpointer: your demo files are not touched),
     printing each step as it happens: the node and the keys it changed."""
     from langgraph.checkpoint.memory import InMemorySaver
     from invoice_desk.graph.runner import thread
-    name = args.sample if "." in args.sample else next(
-        (it["file"] for it in load_answers()["invoices"] if it["file"].rsplit(".", 1)[0] == args.sample), args.sample)
-    path = SAMPLES / name
-    if not path.is_file():
-        sys.exit(f"no sample named {args.sample!r} in {SAMPLES}")
+    name, path = _sample(args.sample)
     desk = Desk(":memory:", today=date.fromisoformat(load_answers()["as_of"]), sync=True, seed_vendors=True)
     graph = build_graph(desk, InMemorySaver())
     rid = desk.submit(name, path.read_bytes(), guess_type(name, None), "graph-demo", mode="rules", defer=True)
@@ -149,6 +160,47 @@ def cmd_stream(args) -> None:
             keys = ", ".join(f"{k}={_short(v)}" for k, v in (changed or {}).items() if k != "trace")
             print(f"{n:>2}. {node:<13} {keys}")
     print(f"stored status: {desk.get_run(rid)['status']}")
+
+
+SHOWN = SCALARS + ["invoice_type", "iban", "po_number"]
+
+
+def cmd_extract(args) -> None:
+    """One sample through one extractor only (no rules, no graph, nothing stored): the fields read, which ones differ
+    from the answer key, tokens and latency. The key comes from GEMINI_API_KEY and is never printed."""
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        sys.exit("set GEMINI_API_KEY first, in PowerShell:  $env:GEMINI_API_KEY = '<your key>'")
+    name, path = _sample(args.sample)
+    item = next((it for it in load_answers()["invoices"] if it["file"] == name), None)
+    llm = {"provider": "gemini", "key": key, "model": args.model or ""}
+    try:
+        ext = build_extractor(llm, stack=args.stack)
+        got = ext.extract(path.read_bytes(), guess_type(name, None), name)
+    except Exception as exc:       # a readable one-line reason; the message is scrubbed in case a library quoted the key
+        sys.exit(f"{name} via {args.stack} failed: {str(exc).replace(key, '[key]')}")
+    truth = (item or {}).get("truth") or {}
+    alt = (item or {}).get("alt_names")
+    wrong = [k for k in SCALARS if item and not _same(k, truth.get(k), got.fields.get(k), alt)]
+    print(f"{name}  via {args.stack} ({got.extractor}, model {got.model})")
+    for k in SHOWN:
+        mark = "   <-- differs" if k in wrong else ""
+        print(f"  {k:<15} {_short(got.fields.get(k), 70)}{mark}")
+    lines = got.fields.get("line_items") or []
+    expected = len(truth.get("line_items") or [])
+    print(f"  {'line_items':<15} {len(lines)} read" + (f", {expected} in the answer key" if item else "") +
+          ("   <-- differs" if item and len(lines) != expected else ""))
+    if not item:
+        print("\nNo answer key for this file, so nothing to compare.")
+    elif wrong:
+        print(f"\nDiffers from the answer key ({len(wrong)} of {len(SCALARS)} fields):")
+        for k in wrong:
+            print(f"  {k:<15} read {_short(got.fields.get(k), 50)!r}   expected {_short(truth.get(k), 50)!r}")
+    else:
+        print(f"\nAll {len(SCALARS)} fields match the answer key.")
+    if got.notes:
+        print("Model notes: " + "; ".join(_short(n, 80) for n in got.notes[:5]))
+    print(f"confidence {got.confidence}   tokens in {got.tokens_in}, out {got.tokens_out}   latency {got.latency_ms} ms")
 
 
 def cmd_reset(args) -> None:
@@ -177,10 +229,14 @@ def main(argv=None) -> None:
     p.add_argument("--edit", action="append", metavar="FIELD=VALUE", help="correct a field (repeatable)")
     p = sub.add_parser("stream", help="run one sample through a fresh graph and print each step")
     p.add_argument("sample", help="a sample file name, e.g. inv-001.png (the extension may be left off)")
+    p = sub.add_parser("extract", help="read one sample with one extractor (needs GEMINI_API_KEY) and compare with the answer key")
+    p.add_argument("sample", help="a sample file name, e.g. inv-001.png (the extension may be left off)")
+    p.add_argument("--stack", choices=["raw", "langchain"], default="raw", help="which extractor (default raw)")
+    p.add_argument("--model", default="", help="Gemini model name; the provider default when omitted")
     sub.add_parser("reset", help="delete the demo database and the checkpoint file")
     args = ap.parse_args(argv)
     dict(load=cmd_load, pending=cmd_pending, show=cmd_show, resume=cmd_resume, stream=cmd_stream,
-         reset=cmd_reset)[args.cmd](args)
+         extract=cmd_extract, reset=cmd_reset)[args.cmd](args)
 
 
 if __name__ == "__main__":
