@@ -10,3 +10,5 @@ launch/
 # LangGraph step 1b: checkpoints and the graph_demo.py desk database (with their -wal / -shm files)
 data/graph-checkpoints.sqlite*
 data/graph-demo.sqlite*
+# step 1d: the desk database and graph checkpoints used when running the app on the graph engine
+data/engine-demo.sqlite*

@@ -120,7 +120,7 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     # ---------------------------------------------------------------- session
     @app.get("/api/health")
     def health():
-        return dict(ok=True, version=__version__, demo=auth.demo, in_memory=desk.db.in_memory)
+        return dict(ok=True, version=__version__, demo=auth.demo, in_memory=desk.db.in_memory, engine=desk.engine)
 
     @app.post("/api/auth/demo")
     def demo_login(body: dict):
@@ -182,7 +182,7 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
 
     @app.post("/api/runs/{rid}/review")
     def review(rid: int, body: Review, user=Depends(need("reviewer"))):
-        return desk.review(rid, body.decision, user["sub"], body.edits, body.note)
+        return desk.decide_review(rid, body.decision, user["sub"], body.edits, body.note)
 
     @app.post("/api/runs/{rid}/reprocess")
     def reprocess(rid: int, request: Request, user=Depends(need("reviewer"))):

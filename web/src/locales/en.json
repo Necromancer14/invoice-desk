@@ -1,4 +1,7 @@
 {
+  "copilot": "Copilot suggestion",
+  "queue_review": "Queued for review",
+  "finalize": "Decision saved",
   "{n} checks failed": {"one": "{n} check failed", "other": "{n} checks failed"},
   "Show the {n} deferred items": {"one": "Show the {n} deferred item", "other": "Show the {n} deferred items"},
   "Hide the {n} deferred items": {"one": "Hide the {n} deferred item", "other": "Hide the {n} deferred items"},

@@ -74,4 +74,6 @@ export const SERVER_TEXT = [
 
   // processing trace steps
   tk("ingest"), tk("extract"), tk("qr"), tk("validate"), tk("route"), tk("human review"), tk("error"),
+  // extra steps written by the graph engine (src/invoice_desk/graph/nodes.py)
+  tk("copilot"), tk("queue_review"), tk("finalize"),
 ];

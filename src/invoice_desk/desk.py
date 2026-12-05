@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
+import threading
 import time
 from pathlib import Path
 from collections import Counter
@@ -24,6 +26,7 @@ from .ubl import UblExtractor, XmlError, check_safe, looks_like_xml
 from .vendors import VendorBook, clean_po, clean_vendor, name_key, po_match, read_csv
 
 SOURCES = ("upload", "evaluation")
+ENGINES = ("classic", "graph")        # how a stored invoice is processed: Desk.process, or the LangGraph review graph
 SAMPLES_DIR = Path(__file__).resolve().parents[2] / "data" / "samples"
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -116,11 +119,26 @@ def review_edits(fields: dict, decision: str, edits: dict | None, note: str) -> 
 
 class Desk:
     def __init__(self, db_path: str = ":memory:", today: date | None = None, sync: bool = False, workers: int = 2,
-                 extractor_factory=None, seed_vendors: bool = False, clock: Callable[[], datetime] | None = None):
+                 extractor_factory=None, seed_vendors: bool = False, clock: Callable[[], datetime] | None = None,
+                 engine: str | None = None, graph_db: str | None = None):
         """seed_vendors: fill a new database (and every reset) with the demo vendors and purchase orders from
         data/samples. The app and the evaluation do; tests start with an empty vendor master.
         clock: returns the current moment (timezone-aware UTC); the real clock when omitted. Tests pass a fixed or
-        stepping one so every stored timestamp is deterministic."""
+        stepping one so every stored timestamp is deterministic.
+        engine: "classic" (Desk.process) or "graph" (the LangGraph review graph); when omitted, INVOICE_DESK_ENGINE, else
+        classic. graph_db: where the graph keeps its checkpoints; when omitted, INVOICE_DESK_GRAPH_DB, else a file next to
+        the desk database (<db>.graph), else memory when the desk database is in memory."""
+        self.engine = (engine or os.environ.get("INVOICE_DESK_ENGINE") or "classic").strip().lower()
+        if self.engine not in ENGINES:
+            raise ValueError(f"INVOICE_DESK_ENGINE must be one of {', '.join(ENGINES)}, not {self.engine!r}")
+        if self.engine == "graph":
+            try:
+                import langgraph.checkpoint.sqlite  # noqa: F401
+            except ImportError:
+                raise ValueError('the graph engine needs the "graph" extra: py -m pip install -e ".[graph]"') from None
+        self._graph_db = graph_db
+        self._checkpointer = None
+        self._cp_lock = threading.Lock()
         self.clock = clock
         self.db = DB(db_path)
         self.today = today
@@ -494,6 +512,53 @@ class Desk:
         return dict(checked=len(rows), unchanged=same, changed=changed[:100], changed_count=len(changed),
                     shift=dict(Counter(f"{c['before']} -> {c['after']}" for c in changed)))
 
+    # ----------------------------------------------------------------- engine
+    def _cp(self):
+        """The graph's checkpointer, opened on first use and shared by every worker. Imported lazily, so the classic
+        engine never loads langgraph."""
+        with self._cp_lock:
+            if self._checkpointer is None:
+                from .graph.build import open_checkpointer
+                target = self._graph_db or os.environ.get("INVOICE_DESK_GRAPH_DB")
+                if not target:
+                    target = ":memory:" if self.db.in_memory else f"{self.db.path}.graph"
+                self._checkpointer = open_checkpointer(target)
+            return self._checkpointer
+
+    def _graph(self, llm: dict | None = None):
+        from .graph.build import build_graph
+        return build_graph(self, self._cp(), llm)
+
+    def run_engine(self, rid: int, llm: dict | None = None) -> None:
+        """Process a stored invoice with the configured engine. A graph run may end paused at human_review."""
+        if self.engine != "graph":
+            return self.process(rid, llm)
+        from .graph import runner
+        try:
+            runner.start(self, rid, self._graph(llm))
+        except Exception as exc:  # noqa: BLE001 - like process(): a run that cannot be handled ends as failed
+            if isinstance(exc, DeskError) and exc.status == 404:
+                return                                    # no such run (the demo was reset meanwhile)
+            row = self.db.one("SELECT trace FROM runs WHERE id=?", (rid,))
+            if row:
+                self.fail_run(rid, loads(row["trace"], []), exc)
+
+    def drop_thread(self, rid: int) -> None:
+        """Forget the graph thread of run rid, so the next start is a fresh one. Does nothing under the classic engine."""
+        if self.engine == "graph":
+            self._cp().delete_thread(f"run-{rid}")
+
+    def decide_review(self, rid: int, decision: str, actor: str, edits: dict | None = None, note: str = "") -> dict:
+        """A person's decision. Under the graph engine a run paused at human_review is resumed through the graph; any
+        other run (made before the switch, or by the classic engine) goes through Desk.review."""
+        if self.engine == "graph":
+            from .graph import runner
+            graph = self._graph()
+            if runner.is_paused(graph.get_state(runner.thread(rid))):
+                runner.resume(self, rid, decision, edits, note, actor, graph)
+                return self.get_run(rid)
+        return self.review(rid, decision, actor, edits, note)
+
     # ----------------------------------------------------------------- intake
     def submit(self, filename: str, blob: bytes, content_type: str | None, actor: str, mode: str | None = None,
                llm: dict | None = None, source: str = "upload", defer: bool = False) -> int:
@@ -529,9 +594,9 @@ class Desk:
         if defer:
             return rid
         if self.sync:
-            self.process(rid, llm)
+            self.run_engine(rid, llm)
         else:
-            self.pool.submit(self.process, rid, llm)
+            self.pool.submit(self.run_engine, rid, llm)
         return rid
 
     def _step(self, trace: list, name: str, t0: float, detail: str = "", ok: bool = True) -> None:
@@ -959,12 +1024,13 @@ class Desk:
             raise DeskError("run is still processing", 409)
         if r["mode"] == "ai" and not (llm and llm.get("provider")):
             raise DeskError("choose an AI provider and add its key in Settings")
+        self.drop_thread(rid)                             # a graph run starts again from the first node
         self.db.run("UPDATE runs SET status='queued', final_fields=NULL, edited=0, decision_by=NULL, decision_note=NULL WHERE id=?", (rid,))
         self.audit(actor, "run.reprocess", str(rid))
         if self.sync:
-            self.process(rid, llm)
+            self.run_engine(rid, llm)
         else:
-            self.pool.submit(self.process, rid, llm)
+            self.pool.submit(self.run_engine, rid, llm)
 
     # ------------------------------------------------------------- demo load
     def load_demo(self, actor: str, plan: list[dict], read) -> list[int]:
@@ -979,7 +1045,7 @@ class Desk:
 
         def work() -> None:
             for rid, p in zip(ids, plan):
-                self.process(rid)  # handles its own errors: a run that cannot be read ends as failed
+                self.run_engine(rid)  # handles its own errors: a run that cannot be read ends as failed
                 d = p.get("decide")
                 after = None
                 row = self.db.one("SELECT status FROM runs WHERE id=?", (rid,))
@@ -991,7 +1057,7 @@ class Desk:
                         f = self.get_run(rid)["fields"] or {}
                         if decision == "approve" and not (f.get("seller_name") and f.get("total") is not None):
                             decision, note = "reject", d.get("unreadable_note") or "Could not be read"
-                        self.review(rid, decision, d["actor"], note=note)
+                        self.decide_review(rid, decision, d["actor"], note=note)
                         after = d["after"]
                     self._backdate(rid, p["at"], after)
                 except DeskError:  # the run was reset or changed meanwhile; leave it as it is and carry on
@@ -1252,6 +1318,10 @@ class Desk:
             self.db.conn.execute("DELETE FROM audit")
             self.db.conn.execute("DELETE FROM proposals")
             self.db.conn.commit()
+        if self.engine == "graph":                        # paused and finished threads belong to runs that no longer exist
+            cp = self._cp()
+            for tid in {c.config["configurable"]["thread_id"] for c in cp.list(None)}:
+                cp.delete_thread(tid)
         if not keep_rules:
             self._restore_default_rules()
         if self.seed_vendors:  # the demo's vendor master and POs go back to how they started

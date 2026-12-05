@@ -125,6 +125,31 @@ A test makes the copilot crash right after its writes, checks nothing was kept, 
 
 `tools/graph_demo.py` (`load`, `pending`, `show <id>`, `resume <id> approve|reject`, `reset`) uses `data/graph-demo.sqlite` as the desk database. Each command is a new process, so pausing, closing the terminal and resuming later is the normal way to use it.
 
+## Running the app on the graph engine
+
+`INVOICE_DESK_ENGINE` is `classic` (the default) or `graph`. Under `classic` nothing changes and langgraph is never imported. Under `graph`:
+
+- `Desk.submit` and `Desk.reprocess` run `runner.start` in the same worker pool, instead of `Desk.process`. A run that needs a person pauses at `human_review` and sits in the review queue (status `needs_review`), so the queue and its badge come from the desk database as before.
+- `POST /api/runs/{id}/review` goes through `Desk.decide_review`: a run with a paused graph thread is resumed with `runner.resume`; any other run (made before the switch, or by the classic engine) goes through `Desk.review`. A bad answer, such as a rejection without a note, is refused before the graph is touched and the run stays paused.
+- Reprocess deletes the run's old thread, then starts a fresh one. Reset deletes every thread.
+- `/api/health` reports `engine`.
+- The technical trace in run detail shows `copilot` ("Copilot suggestion"), `queue_review` ("Queued for review") and `finalize` ("Decision saved"), in English and Arabic.
+
+Checkpoints go to `INVOICE_DESK_GRAPH_DB` if set. Otherwise they go to `<INVOICE_DESK_DB>.graph` next to the desk database, or to memory when the desk database is in memory (so paused reviews do not survive a restart without a database file). Keep the two files together: a checkpoint file from another database is refused with a clear error.
+
+Start the server (PowerShell, from the repo root; the first line is needed once):
+
+```powershell
+py -m pip install -e ".[graph]"
+$env:INVOICE_DESK_ENGINE = "graph"
+$env:INVOICE_DESK_DB = "data/engine-demo.sqlite"
+py -m uvicorn invoice_desk.api:app --port 8000
+```
+
+Open http://localhost:8000, pick a role and load the welcome samples. Check `http://localhost:8000/api/health` shows `"engine": "graph"`. To test a restart, leave a run waiting in Review, stop the server with Ctrl+C, start it again with the same three lines (without the pip line) and approve the run: it resumes from `data/engine-demo.sqlite.graph`. To go back to the classic flow in the same window, remove the variables: `Remove-Item Env:INVOICE_DESK_ENGINE, Env:INVOICE_DESK_DB`.
+
+Tests: `tests/test_engine.py` runs the key API tests under both engines (submit, automatic outcomes, review approve and reject, rejection without a note, reprocess, review queue and badge, the welcome set at 11 approved, 6 in review and 3 rejected), and checks restart, reset, runs made before the switch, and that the classic engine does not import langgraph.
+
 ## Glossary
 
 - **StateGraph**: the builder class from langgraph. You give it a state type, add nodes and edges, then compile it. In this repo, `build_graph` in `graph/build.py` creates `StateGraph(ReviewState)`.
@@ -142,5 +167,4 @@ A test makes the copilot crash right after its writes, checks nothing was kept, 
 
 ## Next steps (not done yet)
 
-- Resume from the portal's review action (the portal still uses `Desk.review` directly; both end in the same database path).
 - AI copilot mode in the graph; it needs the key on resume, which must not go into the state.
