@@ -16,6 +16,7 @@ AI so the finding says so. Whatever the model writes, it can only propose approv
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 
@@ -348,11 +349,11 @@ class Investigation:
         return p
 
 
-def _start(desk: Desk, rid: int, actor: str, mode: str) -> dict:
+def _start(desk: Desk, rid: int, actor: str, mode: str, detail: str | None = None) -> dict:
     run = desk.get_run(rid)
     if run["status"] != "needs_review":
         raise DeskError(f"run is {run['status']}; the copilot looks at invoices waiting for review", 409)
-    desk.audit(actor, "agent.investigate", str(rid), mode)
+    desk.audit(actor, "agent.investigate", str(rid), detail or mode)
     return run
 
 
@@ -670,6 +671,49 @@ def _clip(s, n: int) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", str(s or "")).strip()[:n]
 
 
+def guard_proposal(inv: Investigation, args, rewrites: int) -> dict:
+    """The code guardrails on one propose() call. Both copilot stacks (the raw loop below and lc/copilot.py) call this,
+    so what the model may say is decided in one place, by code.
+
+    Returns {"retry": message, "counts": bool} when the proposal goes back to the model (counts: it uses up one of
+    MAX_REWRITES), or {"final": {recommendation, summary, reasons, context}} when it may be saved. By then every
+    dropped item and a downgrade are recorded as guard steps and in the audit log."""
+    args = args if isinstance(args, dict) else {}
+    rec = str(args.get("recommendation") or "").strip().lower()
+    if rec not in RECOMMENDATIONS:
+        return dict(retry="recommendation must be approve, reject or hold", counts=False)
+    if inv.tools.checks_owed:  # the old failed checks describe the old reading, not the re-read
+        return dict(retry="you re-read the file, so call run_checks first (it checks the re-read fields), then propose", counts=False)
+    failed = inv.tools.authority()      # the checks that really failed: code decided, not the model
+    failed_types = {x["type"] for x in failed}
+    en, ar = _clip(args.get("summary_en"), MAX_SUMMARY), _clip(args.get("summary_ar"), MAX_SUMMARY)
+    problem = summary_problem(en, ar, failed_types)
+    if problem and rewrites < MAX_REWRITES:  # ask for the wording again; after that, use our own sentence
+        return dict(retry=problem, counts=True)
+    reasons, context, dropped = split_items(args.get("reasons"), args.get("context"), rec, inv.steps, failed)
+    if rec == "reject" and not reasons and rewrites < MAX_REWRITES:
+        why = "; ".join(w for _, w in dropped[:3]) or "no reason was given"
+        return dict(counts=True, retry=(
+            "a rejection needs at least one reason that rests on a check that failed (give its key in check). "
+            f"Not accepted: {why}. Call run_checks if unsure, then propose again."))
+    for text, why in dropped:
+        inv.note_drop(text, why)
+    if rec == "reject" and not reasons:    # nothing the checks support: do not suggest a rejection
+        inv.note_drop("a suggestion to reject", "no reason rests on a failed check, so it became a suggestion to hold",
+                      what="suggestion")
+        rec, problem = "hold", problem or "downgraded"
+    summary = fallback_summary(rec) if problem else dict(en=en, ar=ar)
+    if any(s["result"].get("flagged") for s in inv.steps if s["tool"] == "get_invoice"):
+        context.append(dict(code="instructions_in_document", effect="info", source="invoice"))
+    return dict(final=dict(recommendation=rec, summary=summary, reasons=reasons, context=context))
+
+
+def step_limit_hold(inv: Investigation, model: str | None) -> dict:
+    """The copilot ran out of steps (or stopped answering) without an accepted proposal: a hold, marked unfinished."""
+    return inv.finish("hold", reasons=[dict(code="step_limit", effect="hold", source="invoice", limit=STEP_LIMIT)],
+                      finished=False, model=model)
+
+
 def investigate_gemini(desk: Desk, rid: int, actor: str, llm: dict | None, chat=None, extractor=None) -> dict:
     """Gemini picks the tools. chat: a GeminiToolChat (tests pass one built on a fake transport)."""
     chat = chat or build_tool_chat(llm or {})
@@ -695,41 +739,14 @@ def investigate_gemini(desk: Desk, rid: int, actor: str, llm: dict | None, chat=
             replies = []
             for name, args in turn.calls:
                 if name == "propose":
-                    rec = str((args or {}).get("recommendation") or "").strip().lower()
-                    if rec not in RECOMMENDATIONS:
-                        replies.append(dict(functionResponse=dict(name=name, response=dict(
-                            error="recommendation must be approve, reject or hold"))))
+                    verdict = guard_proposal(inv, args, rewrites)
+                    if "retry" in verdict:
+                        rewrites += verdict["counts"]
+                        replies.append(dict(functionResponse=dict(name=name, response=dict(error=verdict["retry"]))))
                         continue
-                    if inv.tools.checks_owed:  # the old failed checks describe the old reading, not the re-read
-                        replies.append(dict(functionResponse=dict(name=name, response=dict(
-                            error="you re-read the file, so call run_checks first (it checks the re-read fields), then propose"))))
-                        continue
-                    failed = inv.tools.authority()      # the checks that really failed: code decided, not the model
-                    failed_types = {x["type"] for x in failed}
-                    en, ar = _clip(args.get("summary_en"), MAX_SUMMARY), _clip(args.get("summary_ar"), MAX_SUMMARY)
-                    problem = summary_problem(en, ar, failed_types)
-                    if problem and rewrites < MAX_REWRITES:  # ask for the wording again; after that, use our own sentence
-                        rewrites += 1
-                        replies.append(dict(functionResponse=dict(name=name, response=dict(error=problem))))
-                        continue
-                    reasons, context, dropped = split_items(args.get("reasons"), args.get("context"), rec, inv.steps, failed)
-                    if rec == "reject" and not reasons and rewrites < MAX_REWRITES:
-                        rewrites += 1
-                        why = "; ".join(w for _, w in dropped[:3]) or "no reason was given"
-                        replies.append(dict(functionResponse=dict(name=name, response=dict(error=(
-                            "a rejection needs at least one reason that rests on a check that failed (give its key in check). "
-                            f"Not accepted: {why}. Call run_checks if unsure, then propose again.")))))
-                        continue
-                    for text, why in dropped:
-                        inv.note_drop(text, why)
-                    if rec == "reject" and not reasons:    # nothing the checks support: do not suggest a rejection
-                        inv.note_drop("a suggestion to reject", "no reason rests on a failed check, so it became a suggestion to hold",
-                                      what="suggestion")
-                        rec, problem = "hold", problem or "downgraded"
-                    summary = fallback_summary(rec) if problem else dict(en=en, ar=ar)
-                    if any(s["result"].get("flagged") for s in inv.steps if s["tool"] == "get_invoice"):
-                        context.append(dict(code="instructions_in_document", effect="info", source="invoice"))
-                    return inv.finish(rec, summary=summary, reasons=reasons, context=context, model=model)
+                    f = verdict["final"]
+                    return inv.finish(f["recommendation"], summary=f["summary"], reasons=f["reasons"], context=f["context"],
+                                      model=model)
                 if inv.tool_calls() >= STEP_LIMIT:
                     replies.append(dict(functionResponse=dict(name=name or "unknown", response=dict(
                         error=f"step limit of {STEP_LIMIT} tool calls reached; call propose now"))))
@@ -743,14 +760,34 @@ def investigate_gemini(desk: Desk, rid: int, actor: str, llm: dict | None, chat=
     except Exception as exc:  # noqa: BLE001 - a network failure: say so, keep the steps already in the audit log
         desk.audit(inv.agent, "agent.error", str(rid), f"{type(exc).__name__}"[:300])
         raise DeskError(f"could not reach the provider: {type(exc).__name__}", 502) from None
-    return inv.finish("hold", reasons=[dict(code="step_limit", effect="hold", source="invoice", limit=STEP_LIMIT)], finished=False, model=model)
+    return step_limit_hold(inv, model)
+
+
+COPILOT_STACKS = ("raw", "langchain")
+
+
+def copilot_stack(stack: str | None = None) -> str:
+    """How the AI copilot calls Gemini: "raw" (investigate_gemini above, the default) or "langchain" (lc/copilot.py,
+    LangChain tools in a LangGraph loop). Explicit argument first, then INVOICE_DESK_COPILOT_STACK."""
+    s = (stack or os.environ.get("INVOICE_DESK_COPILOT_STACK") or "raw").strip().lower()
+    if s not in COPILOT_STACKS:
+        raise DeskError(f"INVOICE_DESK_COPILOT_STACK must be one of {', '.join(COPILOT_STACKS)}, not {s!r}", 400)
+    return s
 
 
 def investigate(desk: Desk, rid: int, actor: str, mode: str = "rules", llm: dict | None = None, chat=None,
-                extractor=None) -> dict:
-    """mode rules: the keyless copilot. mode ai: Gemini, with chat and extractor (for reread) built from llm unless given."""
+                extractor=None, stack: str | None = None, lc_model=None) -> dict:
+    """mode rules: the keyless copilot. mode ai: Gemini, with chat and extractor (for reread) built from llm unless given.
+    stack picks the AI copilot (copilot_stack). lc_model: a ready LangChain chat model for the langchain stack (tests)."""
     if mode == "rules":
         return investigate_rules(desk, rid, actor)
+    if mode == "ai" and copilot_stack(stack) == "langchain":
+        try:
+            from .lc.copilot import investigate_langchain
+        except ImportError:
+            raise DeskError('the LangChain copilot needs the "graph" and "langchain" extras: '
+                            'py -m pip install -e ".[graph,langchain]"', 400) from None
+        return investigate_langchain(desk, rid, actor, llm, model=lc_model, extractor=extractor)
     if mode == "ai":
         if chat is None:
             try:

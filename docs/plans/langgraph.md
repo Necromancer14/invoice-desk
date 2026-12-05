@@ -37,7 +37,7 @@ The graph reuses all four, so the old flow and the graph cannot drift apart in h
 | `status` | `approved`, `rejected`, `needs_review`, or `approved_human` / `rejected_human` after a person decided |
 | `trace` | steps from every node, joined with an append reducer |
 
-The AI key is not in the state. `build_graph(desk, llm)` holds it in a closure that only the extract node uses, so a checkpointer added later cannot save it.
+The AI key is not in the state. `build_graph(desk, llm)` holds it in a closure that only the extract and copilot nodes use (the copilot since step 2b), so the checkpointer cannot save it.
 
 ## Nodes
 
@@ -45,7 +45,7 @@ The AI key is not in the state. `build_graph(desk, llm)` holds it in a closure t
 |---|---|---|
 | `extract` | `desk.read_invoice` | `fields`, `extraction`, trace steps |
 | `check` | runs the rules, picks the route | `results`, `route`, a validate step |
-| `copilot` | rule-based `agent.investigate`, mode `rules` | `proposal`, a step. Never `status` |
+| `copilot` | `agent.investigate`: rule-based, or Gemini for an AI-mode run with a Gemini key (step 2b) | `proposal`, a step. Never `status` |
 | `queue_review` | stores the run as `needs_review` with its `run.decision` row (1b) | `status`, a route step |
 | `human_review` | pauses with `interrupt(payload)`; on resume checks the answer and re-runs the rules on edits | `human`, `results`, `status`, a step |
 | `auto_approve` | sets status `approved` | `status`, a route step |
@@ -201,7 +201,94 @@ To run the app with the LangChain extractor: `$env:INVOICE_DESK_EXTRACTOR = "lan
 - **`include_raw` and usage metadata**: by default `with_structured_output` returns only the parsed object, and the token counts and the model's own message are thrown away. With `include_raw=True` it returns `{"raw": the model's message, "parsed": the object or None, "parsing_error": the reason or None}`. The raw message carries `usage_metadata` (`input_tokens`, `output_tokens`), which is where the extractor gets its token counts. It also means a bad answer arrives as a value (`parsed` is `None`) instead of an exception, so it can become a readable error.
 - **Why the rule engine stays outside LangChain**: for the same reasons it stays outside the graph (see [above](#why-the-rule-engine-stays-plain-code)). LangChain is for calling a model that can be wrong and needs a schema, a retry and a parser. The rule engine is not a model call: it is deterministic code over data that people edit and audit. Putting it inside LangChain would add a dependency to the part that most needs to be simple and provable, and the app would no longer run its decisions without the extra installed. The boundary is the `Extraction`: LangChain's job ends when it has produced one, and the rules start from there.
 
+## Step 2b: the copilot on LangChain tools
+
+Plan: rebuild the Gemini copilot (today a hand-built loop in `agent.investigate_gemini`) with LangChain tools and a small LangGraph loop, so the two can be compared the way the two extractors were. The copilot's rules do not change: it only suggests, it never approves or rejects, and the same code guardrails check what it writes.
+
+- **Tools** (`lc/copilot.py`): `make_tools(inv)` builds the eight read-only tools (`get_invoice`, `find_vendor`, `vendor_history`, `iban_history`, `get_po`, `similar_invoices`, `reread`, `run_checks`) as `@tool` functions for one investigation. Each one calls the existing `Investigation.step`, so the tool code, the step records and the audit rows are the ones the raw copilot uses. The desk, the run id and the key (for `reread`) are in the closure, never in the graph state. Each docstring is written as the instruction the model reads.
+- **propose**: a tool whose arguments are the Pydantic model `Proposal` (recommendation, summary in English and Arabic, reasons and context, each item with English, Arabic and a source). Calling it only hands the proposal over; the guard node decides what is kept.
+- **The loop**, a subgraph built per investigation: `agent` (the chat model with `bind_tools`) -> `tools_condition` -> `tools` (a `ToolNode`) -> back to `agent`, until `propose` has been called; then `guard`. A text-only answer gets one nudge, as today.
+- **Step cap**: the same 10 tool calls as today, counted in the closure (a call past the cap is answered "step limit reached; call propose now"), at most 14 model calls (counted in the state), and a `recursion_limit` as a last stop. Reaching a cap stores a hold marked unfinished, as today.
+- **Guard node**: the guardrails move out of the raw loop into one function, `agent.guard_proposal`, and both stacks call it: the `run_checks` requirement after a re-read, `summary_problem` (sent back up to twice), `split_items` (drops recorded as guard steps), a rejection with no reason on a failed check sent back once and then downgraded to hold. Only then is the proposal saved.
+- **Selection**: `INVOICE_DESK_COPILOT_STACK` is `raw` (default) or `langchain`. `agent.investigate(mode="ai")` reads it, so the review panel's AI copilot and the graph use the same switch. The LangChain stack needs the `graph` and `langchain` extras.
+- **In the graph**: the `copilot` node uses Gemini when the run is in AI mode and the request carried a Gemini key (closed over in `build_graph`, as for `extract`). Otherwise it uses the rule-based copilot, as today. If the AI copilot fails, the node falls back to the rule-based one and says so in the trace, like the reader's fallback. The AI investigation is not wrapped in one database transaction (the transaction holds the database lock, and a model call can take seconds); the `graph_proposal` check still means a finished proposal is never made twice.
+- **Key**: built into the chat model (a `SecretStr`) inside the per-request closure. Not in the state, the messages, the config or the checkpoint metadata. Errors are scrubbed of it. A test runs the copilot under a `SqliteSaver` with a dummy key and reads the checkpoint file as bytes.
+- **Hands-on**: `py tools/graph_demo.py copilot <sample> --stack raw|langchain`.
+- **Tests**: a fake tool-calling chat model, no network.
+
+### What was built
+
+The copilot subgraph, drawn from the compiled graph by `draw_mermaid` (dotted lines are conditional edges):
+
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	agent(agent)
+	tools(tools<hr/><small><em>__tools = get_invoice, find_vendor, vendor_history, iban_history, get_po, similar_invoices, reread, run_checks, propose</em></small>)
+	nudge(nudge)
+	guard(guard)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> agent;
+	agent -.-> guard;
+	agent -.-> nudge;
+	agent -.-> tools;
+	guard -.-> __end__;
+	guard -.-> agent;
+	nudge --> agent;
+	tools -.-> agent;
+	tools -.-> guard;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+| Piece | Where | Does |
+|---|---|---|
+| `make_tools(inv)` | `lc/copilot.py` | the nine `@tool` functions for one investigation; each calls `Investigation.step` |
+| `Proposal`, `Item`, `Summary` | `lc/copilot.py` | `propose`'s arguments; `as_args()` turns them into what the guard reads |
+| `CopilotState` | `lc/copilot.py` | `messages` (with `add_messages`), `turns`, `rewrites`, `nudged`, `proposal`. Nothing secret |
+| `build_copilot_graph` | `lc/copilot.py` | `agent`, `tools` (`ToolNode`), `nudge`, `guard`, and the three routing functions |
+| `investigate_langchain` | `lc/copilot.py` | builds the model from the key, runs the subgraph with `recursion_limit`, turns provider errors into a short message without the key |
+| `guard_proposal`, `step_limit_hold` | `agent.py` | the guardrails, moved out of the raw loop so both stacks share them; the raw loop now calls them too |
+| `copilot_stack`, `investigate(stack=...)` | `agent.py` | the switch, read wherever the AI copilot runs (review panel, graph, demo) |
+| `ai_copilot`, `copilot(llm=...)` | `graph/nodes.py` | AI copilot in AI mode with a Gemini key, else rule-based; falls back to rule-based on failure |
+
+Routing in the loop:
+
+- after `agent`: `tools_condition` says `tools` when the last message has tool calls. With no tool calls: `nudge` the first time, `guard` after that (which stores an unfinished hold), or `guard` once 14 model calls are used up.
+- after `tools`: `guard` when `propose` was called and accepted by its schema (a `ToolMessage` without error status), or when the turns are used up; otherwise back to `agent`.
+- after `guard`: `END` when a proposal was saved; otherwise back to `agent` with a `HumanMessage` saying what to fix ("The desk did not accept that proposal: ...").
+
+Differences from the raw stack, on purpose or not, to keep in mind when comparing:
+
+- In the raw stack a refused proposal is answered in the function response of the `propose` call. Here `propose` always answers "Received", and the guard's refusal follows as a separate user message. The model sees the same reason in other words.
+- A `propose` call whose arguments do not fit the schema (say `recommendation: "Approve!"`) is refused by `ToolNode` before the guard sees it, with Pydantic's message. The raw stack refuses it in its own words.
+- The LangChain stack sends the tool schemas made by LangChain from the docstrings, the type hints and the Pydantic model, so the model reads slightly different tool descriptions. The prompt is the same.
+
+Tests: `tests/test_lc_copilot.py` (20 tests, no network): the tool factory and its schemas, the loop calling tools and stopping after `propose`, the step cap at 10 tool calls and the turn cap, the nudge, a malformed `propose`, the false "future date" reason dropped by the guard node, `run_checks` required after a re-read, the switch, readable errors without the key, the review panel's API on the LangChain stack, the key absent from the copilot's own checkpoints and from the review graph's, a suggestion to approve that leaves the run in review, the rule-based copilot without AI mode or a key, the fallback when the AI copilot fails, a crash part way, and the demo command.
+
+### Hands-on: the copilot
+
+```powershell
+py -m pip install -e ".[graph,langchain]"
+$env:GEMINI_API_KEY = "<your key>"
+py tools/graph_demo.py copilot inv-083 --stack raw
+py tools/graph_demo.py copilot inv-083 --stack langchain
+```
+
+Each call makes a fresh in-memory desk, loads the samples before the chosen one with the built-in reader (free, so vendor history and duplicates look as they do in the evaluation; `--no-history` skips this), reads the chosen sample the same way, and runs the AI copilot on it with one stack. It prints each tool call with short arguments, any reason or suggestion the guard dropped and why, the proposal in English and Arabic with its reasons and context, the number of tool calls, tokens in and out, and latency. Nothing is kept. Good samples to compare: inv-083 (changed IBAN: hold), inv-006 (QR disagrees: reject), inv-042 (issue date in 2031: reject), inv-001.png (unreadable: re-read, then `run_checks`).
+
+In the app: `$env:INVOICE_DESK_COPILOT_STACK = "langchain"`, then start the server. The review panel's AI copilot uses it under either engine. Under `$env:INVOICE_DESK_ENGINE = "graph"`, an upload in AI mode with a Gemini key also runs the AI copilot inside the graph for invoices it sends to review; the run detail's technical trace shows "(Gemini, langchain stack)" on the copilot step.
+
 ## Findings
+
+### A subgraph inherits its parent's checkpointer, and resumes from it (step 2b)
+
+**What happened.** The first version compiled the copilot subgraph with no checkpointer, the default. Called inside the review graph's `copilot` node, it then inherits the review graph's `SqliteSaver`: its whole conversation is checkpointed under the parent's thread. A test that killed the process during the second model call, then started the run again from a new process, showed that the subgraph did not start again: it carried on from its own last checkpoint, with the old `get_invoice` call and result already in the conversation.
+
+**Why it matters.** The investigation's working memory is not in the state. The steps taken, whether a re-read still needs `run_checks`, the latest checks and the tool-call count are in the `Investigation` object in the closure, next to the desk and the key, because they must not be checkpointed with the key's neighbours and because the raw stack keeps them there. After a restart that object is new and empty, so a resumed conversation would run with the guard's memory wiped: a re-read before the crash would no longer require `run_checks`, and the tool count would start again at zero.
+
+**Fix.** The subgraph is compiled with `checkpointer=False`, which stops LangGraph handing the parent's checkpointer down. A crash restarts the investigation from the beginning; the `agent.step` audit rows from before the crash stay, as a true record. A test checks that the second start sends the model a fresh conversation and stores one proposal and one decision row. Checkpointing the copilot on purpose is still possible (`investigate_langchain(..., checkpointer=saver)`, each investigation on a new thread) and is how the key test reads a checkpointed conversation. The alternative, moving the working memory into the state so the subgraph can resume safely, is a larger change and is listed under next steps.
 
 ### The raw Gemini extractor left iban and po_number empty (step 2b, Part A)
 
@@ -232,8 +319,21 @@ To run the app with the LangChain extractor: `$env:INVOICE_DESK_EXTRACTOR = "lan
 
 Stored AI evaluation results from before the change keep 12 scored fields per sample until those samples are evaluated again, so AI totals mix the two until then.
 
+## Glossary: tools and the ReAct loop
+
+- **`@tool`**: a decorator from `langchain_core.tools` that turns a Python function into a tool a model can call. The function's name becomes the tool name, its docstring the description, and its type hints (with `Annotated[..., "text"]` for each argument) the argument schema. The model only ever sees the name, the description and the schema, so the docstring is written as an instruction to the model, not as a note for programmers. Here the nine functions inside `make_tools` in `lc/copilot.py`; `propose` takes its schema from the Pydantic model `Proposal` (`@tool(args_schema=Proposal)`).
+- **`bind_tools`**: attaches tool schemas to a chat model, so every call tells the model which tools it may ask for. It returns a new Runnable and leaves the model itself unchanged. Here `model.bind_tools(tools)` in `build_copilot_graph`; the `agent` node calls the bound model.
+- **`tool_calls`**: the list on an `AIMessage` of the tools the model asked for, each `{name, args, id}`. The model does not run anything: it only asks. Here `tools_condition` looks at it, and the guard reads `propose`'s arguments from it (`proposed_args`).
+- **`ToolMessage`**: the answer to one tool call, linked to it by `tool_call_id`, with `status` `success` or `error`. It goes back into the conversation so the model sees what the tool returned. Here each tool returns JSON text, which `ToolNode` wraps in a `ToolMessage`; a `propose` with bad arguments comes back with status `error`.
+- **`ToolNode`**: a prebuilt LangGraph node (`langgraph.prebuilt`) that runs every tool call in the last `AIMessage` and returns one `ToolMessage` per call. Arguments that do not fit a tool's schema become an error `ToolMessage` instead of an exception, so the model can try again. Here the `tools` node.
+- **`tools_condition`**: a prebuilt routing function: `"tools"` if the last message has tool calls, otherwise `"__end__"`. Here `after_agent` calls it and turns its `"__end__"` into `nudge` or `guard`, because this loop must not end without a proposal.
+- **The ReAct loop**: "reason and act". The model thinks, asks for a tool, sees the result, and repeats until it can answer. In LangGraph it is two nodes in a cycle: a model node and a tool node, joined by `tools_condition`. Here `agent` and `tools`, with two additions: a cap on the steps, and a `guard` between the model's answer and anything being saved. The model chooses what to look at; code decides what may be said.
+- **`add_messages`**: the reducer for a list of messages. A node returns only its new messages and `add_messages` appends them; a message with an id that is already there replaces the old one instead of being added twice. Here `messages: Annotated[list[AnyMessage], add_messages]` in `CopilotState`. The review graph's `trace` uses `operator.add`, which can only append.
+- **Why secrets never go in state**: the state is what a checkpointer writes to disk after every step, together with the config's metadata, and it is what `get_state`, streaming and tracing tools show. Anything in it is stored, copied and displayed. A key in the state would be in the checkpoint file in plain text, long after the request that brought it. So the key stays where nothing is saved: the chat model object (a `SecretStr`) and the `reread` extractor, both built per request inside closures (`build_graph`, `make_tools`, `build_copilot_graph`). The state holds messages and counters only. `test_the_key_never_reaches_the_copilots_checkpoints` and `test_the_key_never_reaches_the_review_graphs_checkpoint_file` read the checkpoint files as bytes to check it. The same reasoning is why the copilot's working memory is in the closure too, and why that subgraph is not resumed from a checkpoint (see [Findings](#findings)).
+
 ## Next steps (not done yet)
 
 - Compare the two extractors on the sample set (accuracy, tokens, latency) and write down what was found.
-
-- AI copilot mode in the graph; it needs the key on resume, which must not go into the state.
+- Compare the two copilot stacks the same way (agreement with the answer key's reviewer decisions, tool calls, tokens, latency), for example by giving `evaluate_copilot_ai` the stack switch.
+- Move the copilot's working memory (steps, re-read fields, owed `run_checks`, tool count) from the closure into `CopilotState`, so the subgraph could be checkpointed and resumed safely. The key would still stay in the closure.
+- The AI copilot in the graph runs before the pause, so resume does not need the key. If a later step needs the model after a resume, the key must come with the resume request, never from the state.

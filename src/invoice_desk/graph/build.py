@@ -36,18 +36,19 @@ def open_checkpointer(path: str | Path | None = None) -> SqliteSaver:
     return saver
 
 
-def build_graph(desk: Desk, checkpointer=None, llm: dict | None = None):
+def build_graph(desk: Desk, checkpointer=None, llm: dict | None = None, copilot_model=None):
     """The compiled review graph for this desk.
 
     checkpointer: with one, human_review pauses with interrupt() and the run can be resumed later, even by another
     process. Without one (run_graph, step 1a) there is no pause and the run stays needs_review.
-    llm is the per-request AI key. It is closed over here and used only by the extract node; it is never put in the
-    state, so the checkpointer cannot store it.
+    llm is the per-request AI key. It is closed over here and used only by the extract and copilot nodes; it is never
+    put in the state, so the checkpointer cannot store it.
+    copilot_model: a ready LangChain chat model for the copilot's langchain stack (tests); by default one is built from llm.
     """
     g = StateGraph(ReviewState)
     g.add_node("extract", partial(nodes.extract, desk, llm))
     g.add_node("check", partial(nodes.check, desk))
-    g.add_node("copilot", partial(nodes.copilot, desk))
+    g.add_node("copilot", partial(nodes.copilot, desk, llm=llm, lc_model=copilot_model))
     g.add_node("queue_review", partial(nodes.queue_review, desk))
     g.add_node("human_review", partial(nodes.human_review, desk, interrupt if checkpointer is not None else None))
     g.add_node("auto_approve", partial(nodes.auto_approve, desk))

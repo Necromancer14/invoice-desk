@@ -13,7 +13,10 @@ Commands (from the repo root, needs the graph extra: py -m pip install -e ".[gra
   py tools/graph_demo.py extract <sample> [--stack raw|langchain] [--model NAME]
                                                  one sample through one extractor only, against the answer key
                                                  (reads GEMINI_API_KEY from the environment; the key is never printed)
-  py tools/graph_demo.py reset                   delete both files and start again
+  py tools/graph_demo.py copilot <sample> [--stack raw|langchain] [--model NAME] [--no-history]
+                                                 the AI copilot on one sample in review: each tool call, the guard's
+                                                 drops, the proposal, tokens and latency (GEMINI_API_KEY, never printed)
+  py tools/graph_demo.py reset                  delete both files and start again
 """
 from __future__ import annotations
 
@@ -204,6 +207,64 @@ def cmd_extract(args) -> None:
     print(f"confidence {got.confidence}   tokens in {got.tokens_in}, out {got.tokens_out}   latency {got.latency_ms} ms")
 
 
+def _item_text(it: dict) -> str:
+    """A reason or context item: Gemini writes en/ar; the rule-based fallback gives a code."""
+    return it.get("en") or it.get("code") or json.dumps(it, ensure_ascii=False)
+
+
+def cmd_copilot(args) -> None:
+    """One sample through the AI copilot with one stack (raw loop or LangChain subgraph), on a fresh in-memory desk.
+    The samples before it in the answer key are loaded first with the built-in reader (free, no AI), so vendor
+    history and duplicates look as they do in the evaluation. The key comes from GEMINI_API_KEY and is never printed."""
+    import time
+    from invoice_desk.agent import audit_text, investigate
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        sys.exit("set GEMINI_API_KEY first, in PowerShell:  $env:GEMINI_API_KEY = '<your key>'")
+    name, path = _sample(args.sample)
+    answers = load_answers()
+    desk = Desk(":memory:", today=date.fromisoformat(answers["as_of"]), sync=True, seed_vendors=True)
+    own_id = name.rsplit(".", 1)[0]
+    earlier = [] if args.no_history else [it for it in answers["invoices"] if it["id"] < own_id]
+    for it in earlier:
+        desk.submit(it["file"], (SAMPLES / it["file"]).read_bytes(), guess_type(it["file"], None), "graph-demo", mode="rules")
+    rid = desk.submit(name, path.read_bytes(), guess_type(name, None), "graph-demo", mode="rules")
+    run = desk.get_run(rid)
+    if run["status"] != "needs_review":
+        sys.exit(f"{name} is {run['status']} with the built-in reader; the copilot only looks at invoices waiting for "
+                 "review. Try inv-083 (changed IBAN), inv-006 (QR disagrees) or inv-042 (date in the future).")
+    failed = [x["name"] for x in run["results"] if x["status"] == "fail" and x["severity"] != "info"]
+    print(f"{name}  run {rid}  ({len(earlier)} earlier samples loaded as history)")
+    print(f"failed checks: {'; '.join(failed) or '-'}")
+    print(f"copilot stack: {args.stack}\n")
+    llm = {"provider": "gemini", "key": key, "model": args.model or ""}
+    t0 = time.time()
+    try:
+        p = investigate(desk, rid, "graph-demo", "ai", llm, stack=args.stack)
+    except DeskError as exc:      # a readable one-line reason; scrubbed in case a library quoted the key
+        sys.exit(f"the copilot failed: {str(exc).replace(key, '[key]')}")
+    ms = int((time.time() - t0) * 1000)
+    for s in p["steps"]:
+        if s["tool"] == "guard":
+            r = s["result"]
+            print(f"  guard  dropped a {r.get('what', 'reason')}: {_short(r.get('text', ''), 70)!r}")
+            print(f"         why: {r.get('why', '')}")
+        else:
+            print(f"  {s['n']:>2}. {_short(audit_text(s['tool'], s['args'], s['result']), 110)}" + ("" if s["ok"] else "   (error)"))
+    print(f"\nproposal: {p['recommendation'].upper()}" + ("" if p["finished"] else "   (unfinished: step limit or no answer)"))
+    summary = p.get("summary") or {}
+    print(f"  en: {summary.get('en', '')}")
+    print(f"  ar: {summary.get('ar', '')}")
+    for label in ("reasons", "context"):
+        for it in p.get(label) or []:
+            print(f"  {label[:-1] if label == 'reasons' else 'context'} [{it.get('source', '-')}]"
+                  f"{' check=' + it['check'] if it.get('check') else ''}: {_short(_item_text(it), 90)}")
+    tool_calls = sum(s["tool"] != "guard" for s in p["steps"])
+    print(f"\nmodel {p.get('model') or '-'}   tool calls {tool_calls}   tokens in {p['tokens_in']}, out {p['tokens_out']}   "
+          f"latency {ms} ms")
+    print(f"status of the run: {desk.get_run(rid)['status']} (the copilot only suggests)")
+
+
 def cmd_reset(args) -> None:
     for base in (DEMO_DB, checkpoint_path()):
         for p in (base, Path(f"{base}-wal"), Path(f"{base}-shm")):
@@ -234,10 +295,15 @@ def main(argv=None) -> None:
     p.add_argument("sample", help="a sample file name, e.g. inv-001.png (the extension may be left off)")
     p.add_argument("--stack", choices=["raw", "langchain"], default="raw", help="which extractor (default raw)")
     p.add_argument("--model", default="", help="Gemini model name; the provider default when omitted")
+    p = sub.add_parser("copilot", help="run the AI copilot on one sample in review (needs GEMINI_API_KEY)")
+    p.add_argument("sample", help="a sample in review with the built-in reader, e.g. inv-083 (the extension may be left off)")
+    p.add_argument("--stack", choices=["raw", "langchain"], default="raw", help="which copilot (default raw)")
+    p.add_argument("--model", default="", help="Gemini model name; the provider default when omitted")
+    p.add_argument("--no-history", action="store_true", help="do not load the earlier samples first (faster, no vendor history)")
     sub.add_parser("reset", help="delete the demo database and the checkpoint file")
     args = ap.parse_args(argv)
     dict(load=cmd_load, pending=cmd_pending, show=cmd_show, resume=cmd_resume, stream=cmd_stream,
-         extract=cmd_extract, reset=cmd_reset)[args.cmd](args)
+         extract=cmd_extract, copilot=cmd_copilot, reset=cmd_reset)[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 
-from ..agent import investigate
+from ..agent import copilot_stack, investigate
 from ..desk import Desk, DeskError, review_edits
 from ..rules import run_rules
 from .state import ReviewState
@@ -76,23 +76,49 @@ def graph_proposal(desk: Desk, rid: int) -> dict | None:
     return next((p for p in desk.proposals(rid, 50) if p.get("requested_by") == GRAPH_ACTOR), None)
 
 
-def copilot(desk: Desk, state: ReviewState) -> dict:
-    """Investigate with the rule-based copilot and keep its proposal. It writes a proposal and nothing else: no status.
+def ai_copilot(llm: dict | None, state: ReviewState) -> bool:
+    """The AI copilot runs when the run is in AI mode and the request carried a Gemini key. Otherwise the rule-based
+    one does, as before: a run read without AI does not spend the key on its copilot either."""
+    from ..providers import PROVIDERS
+    p = PROVIDERS.get((llm or {}).get("provider") or "") or {}
+    return state.get("mode") == "ai" and p.get("kind") == "gemini" and bool(((llm or {}).get("key") or "").strip())
+
+
+def copilot(desk: Desk, state: ReviewState, llm: dict | None = None, lc_model=None) -> dict:
+    """Investigate and keep the proposal. It writes a proposal and nothing else: no status.
+
+    Rule-based copilot, or Gemini when ai_copilot() says so: the raw loop or the LangChain subgraph, picked by
+    INVOICE_DESK_COPILOT_STACK inside agent.investigate. llm (with the key) comes from build_graph's closure, never from
+    the state. lc_model: a ready chat model for the LangChain stack (tests). If the AI copilot fails, the rule-based one
+    runs instead and the trace says so, as the reader falls back when an AI call fails.
 
     The copilot reads the run from the database and refuses runs that are not waiting for review, so the run is stored
     first as needs_review (without the decision audit row; queue_review writes it).
 
-    Safe to run twice: the provisional save, the proposal and the copilot's agent.* audit rows are one transaction, so a
-    crash leaves all of them or none. If they are already there, the stored proposal is reused and nothing is written.
+    Safe to run twice: if a proposal from the graph is already stored, it is reused and nothing is written. For the
+    rule-based copilot the provisional save, the proposal and its agent.* audit rows are one transaction, so a crash
+    leaves all of them or none. The AI copilot is not held in one transaction, because the transaction holds the
+    database lock and model calls take seconds; a crash part way leaves its agent.step audit rows (a true record of what
+    it did) and no proposal, and the next run of this node investigates again.
     """
     rid = state["run_id"]
     proposal = graph_proposal(desk, rid)
+    note = ""
+    if proposal is None and ai_copilot(llm, state):
+        desk.save_outcome(rid, state["fields"], state["extraction"], state["results"], "needs_review", state["trace"],
+                          audit=False)
+        try:
+            proposal = investigate(desk, rid, GRAPH_ACTOR, mode="ai", llm=llm, lc_model=lc_model)
+            note = f" (Gemini, {copilot_stack()} stack)"
+        except DeskError as exc:
+            note = f" (rule-based: the AI copilot failed: {str(exc)[:120]})"
     if proposal is None:
         with desk.db.transaction():
             desk.save_outcome(rid, state["fields"], state["extraction"], state["results"], "needs_review", state["trace"],
                               audit=False)
             proposal = investigate(desk, rid, GRAPH_ACTOR, mode="rules")
-    return dict(proposal=proposal, trace=[_step("copilot", f"proposed {proposal.get('recommendation', 'hold')}", desk=desk)])
+    return dict(proposal=proposal,
+                trace=[_step("copilot", f"proposed {proposal.get('recommendation', 'hold')}{note}", desk=desk)])
 
 
 def queue_review(desk: Desk, state: ReviewState) -> dict:
