@@ -9,6 +9,7 @@ dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9", "p
 [project.optional-dependencies]
 claude = ["anthropic>=0.40"]
 mcp = ["mcp>=1.0"]
+graph = ["langgraph>=1.2,<2", "langgraph-checkpoint-sqlite>=3"]
 dev = ["pytest>=8", "anthropic>=0.40", "qrcode[pil]", "reportlab", "playwright"]
 
 [build-system]
