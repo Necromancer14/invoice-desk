@@ -201,6 +201,37 @@ To run the app with the LangChain extractor: `$env:INVOICE_DESK_EXTRACTOR = "lan
 - **`include_raw` and usage metadata**: by default `with_structured_output` returns only the parsed object, and the token counts and the model's own message are thrown away. With `include_raw=True` it returns `{"raw": the model's message, "parsed": the object or None, "parsing_error": the reason or None}`. The raw message carries `usage_metadata` (`input_tokens`, `output_tokens`), which is where the extractor gets its token counts. It also means a bad answer arrives as a value (`parsed` is `None`) instead of an exception, so it can become a readable error.
 - **Why the rule engine stays outside LangChain**: for the same reasons it stays outside the graph (see [above](#why-the-rule-engine-stays-plain-code)). LangChain is for calling a model that can be wrong and needs a schema, a retry and a parser. The rule engine is not a model call: it is deterministic code over data that people edit and audit. Putting it inside LangChain would add a dependency to the part that most needs to be simple and provable, and the app would no longer run its decisions without the extra installed. The boundary is the `Extraction`: LangChain's job ends when it has produced one, and the rules start from there.
 
+## Findings
+
+### The raw Gemini extractor left iban and po_number empty (step 2b, Part A)
+
+**What happened.** In a live test of `graph_demo.py extract inv-083 --stack raw`, Gemini read the IBAN and the PO number but wrote them only in its notes. The `iban` and `po_number` fields stayed empty. In AI mode that silently switches off the changed-IBAN check (`vendor_iban`) and the PO check (`po_amount`): both rules return `skip` ("no IBAN on the invoice", "no PO number on the invoice"), which does not block, so an invoice with a new bank account could go through without the hold it should get.
+
+**Why.** `JSON_PROMPT` (in `extractors.py`, used by the raw Gemini adapter and the OpenAI-compatible ones) lists the keys the model must return, and the list stopped at `qr_payload` and `line_items`. `iban`, `po_number` and `invoice_type` were added to the desk's fields later and never to that list, so the model had no key to put them in. The Claude extractor and the LangChain extractor were not affected, because they send the full schema (`INVOICE_SCHEMA`, `InvoiceFields`).
+
+**Why the evaluation did not see it.** It scored only the 12 scalar fields (`SCALARS`), and `iban` and `po_number` are not among them. A reader that never filled them lost no points.
+
+**Fix.**
+- `evaluation.py`: `iban` and `po_number` are scored on every sample whose answer key has them (12 samples, inv-079 to inv-090; a null in the key is scored too). `fields_total` is now per sample (12 or 14), and `by_field` lists both.
+- `JSON_PROMPT` names `invoice_type`, `iban`, `po_number` and `vat_category`, and says to put the IBAN and the PO number in their own keys, never only in notes.
+- `normalise()` accepts a few other key names a model may use (`IBAN`, `purchase_order_number` and similar). If a field is still empty and the model's notes hold exactly one Saudi IBAN or one PO number, the value is moved to the field and a note says so ("iban was taken from the reader's notes"). Two different IBANs in the notes, or none, leave the field empty.
+- Tests: `tests/test_extractors.py` (the prompt asks for both keys; a fake answer like the live one, with both values only in notes, fills both fields; other key names; two IBANs leave the field empty) and `tests/test_eval.py` (a reader that drops both fields loses points on those samples).
+
+**Effect on the rule-based scores** (`py -m invoice_desk.evaluation`, all 92 samples). The built-in reader already read all 24 values correctly, so its figures rise a little and nothing else moves:
+
+| | Before | After |
+|---|---|---|
+| Fields scored | 1,104 | 1,128 |
+| Fields right | 942 | 966 |
+| Field accuracy | 85.33% | 85.64% |
+| `iban` / `po_number` | not scored | 100% / 100% (12 samples each) |
+| txt fields | 648 / 684 | 666 / 702 |
+| pdf fields | 180 / 180 | 182 / 182 |
+| xml fields | 96 / 96 | 100 / 100 |
+| Decision agreement | 85.87% | 85.87% (scoring only, no decision changes) |
+
+Stored AI evaluation results from before the change keep 12 scored fields per sample until those samples are evaluated again, so AI totals mix the two until then.
+
 ## Next steps (not done yet)
 
 - Compare the two extractors on the sample set (accuracy, tokens, latency) and write down what was found.

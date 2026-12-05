@@ -391,7 +391,9 @@ def test_graph_demo_extract_prints_differences_tokens_and_latency_but_never_the_
     out = capsys.readouterr().out
     assert seen["stack"] == "langchain" and seen["llm"]["provider"] == "gemini" and seen["llm"]["key"] == KEY
     assert "invoice_number" in out and "<-- differs" in out and "read 'WRONG-1'" in out and "expected" in out
-    assert "Differs from the answer key (1 of 12 fields)" in out
+    # inv-083's key has iban and po_number, which this fake leaves empty (the live bug), so they are flagged as well
+    assert fields["iban"] is None and fields["po_number"] is None
+    assert "Differs from the answer key (3 of 14 fields)" in out and "  iban            read 'None'" in out
     assert "tokens in 321, out 45" in out and "latency 1234 ms" in out
     assert KEY not in out
 

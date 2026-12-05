@@ -41,13 +41,24 @@ def _same(field: str, truth, got, alt=None) -> bool:
     return str(truth or "").strip().lower() == str(got or "").strip().lower()
 
 
+# Scored only on samples whose answer key has them (the vendor and PO samples). The changed-IBAN and PO checks depend on
+# them, and a reader that put them in its notes instead of the fields once went unnoticed because they were not scored.
+OPTIONAL_SCORED = ("iban", "po_number")
+
+
+def scored_fields(truth: dict) -> list[str]:
+    """The fields one sample is scored on: every scalar, plus iban and po_number where its answer key has the key
+    (a null there is scored too: reading a PO number that is not printed is a miss)."""
+    return SCALARS + [k for k in OPTIONAL_SCORED if k in truth]
+
+
 def _score(it: dict, run: dict) -> dict:
     """One sample's result: the decision against the answer key and how many fields were read right."""
     got = run.get("extracted") or {}
-    fields = {k: _same(k, it["truth"].get(k), got.get(k), it.get("alt_names")) for k in SCALARS}
+    fields = {k: _same(k, it["truth"].get(k), got.get(k), it.get("alt_names")) for k in scored_fields(it["truth"])}
     return dict(id=it["id"], file=it["file"], format=it["format"], lang=it["lang"], scenario=it["scenario"], outcome="ok",
                 expected=it["expected_status"], got=run["status"], agree=run["status"] == it["expected_status"],
-                fields_ok=sum(fields.values()), fields_total=len(SCALARS), field_hits=fields, confidence=run.get("confidence"),
+                fields_ok=sum(fields.values()), fields_total=len(fields), field_hits=fields, confidence=run.get("confidence"),
                 unsafe=run["status"] in AUTO and it["expected_status"] not in AUTO,
                 false_reject=run["status"] == "rejected" and it["expected_status"] != "rejected")
 
@@ -57,7 +68,7 @@ def summarize_rows(rows: list[dict]) -> dict:
     ok = [r for r in rows if r.get("outcome", "ok") == "ok"]
     n = len(ok)
     field_total = sum(r["fields_total"] for r in ok)
-    by_field: dict[str, list[int]] = {k: [0, 0] for k in SCALARS}
+    by_field: dict[str, list[int]] = {k: [0, 0] for k in (*SCALARS, *OPTIONAL_SCORED)}
     for r in ok:
         for k, hit in (r.get("field_hits") or {}).items():
             if k in by_field:

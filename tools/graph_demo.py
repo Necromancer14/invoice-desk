@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("INVOICE_DESK_AUTOCREATE", "0")
 
 from invoice_desk.desk import Desk, DeskError  # noqa: E402
-from invoice_desk.evaluation import SAMPLES, _same, load_answers  # noqa: E402
+from invoice_desk.evaluation import SAMPLES, _same, load_answers, scored_fields  # noqa: E402
 from invoice_desk.extractors import guess_type  # noqa: E402
 from invoice_desk.providers import build_extractor  # noqa: E402
 from invoice_desk.schema import SCALARS  # noqa: E402
@@ -181,7 +181,8 @@ def cmd_extract(args) -> None:
         sys.exit(f"{name} via {args.stack} failed: {str(exc).replace(key, '[key]')}")
     truth = (item or {}).get("truth") or {}
     alt = (item or {}).get("alt_names")
-    wrong = [k for k in SCALARS if item and not _same(k, truth.get(k), got.fields.get(k), alt)]
+    scored = scored_fields(truth)
+    wrong = [k for k in scored if item and not _same(k, truth.get(k), got.fields.get(k), alt)]
     print(f"{name}  via {args.stack} ({got.extractor}, model {got.model})")
     for k in SHOWN:
         mark = "   <-- differs" if k in wrong else ""
@@ -193,11 +194,11 @@ def cmd_extract(args) -> None:
     if not item:
         print("\nNo answer key for this file, so nothing to compare.")
     elif wrong:
-        print(f"\nDiffers from the answer key ({len(wrong)} of {len(SCALARS)} fields):")
+        print(f"\nDiffers from the answer key ({len(wrong)} of {len(scored)} fields):")
         for k in wrong:
             print(f"  {k:<15} read {_short(got.fields.get(k), 50)!r}   expected {_short(truth.get(k), 50)!r}")
     else:
-        print(f"\nAll {len(SCALARS)} fields match the answer key.")
+        print(f"\nAll {len(scored)} scored fields match the answer key.")
     if got.notes:
         print("Model notes: " + "; ".join(_short(n, 80) for n in got.notes[:5]))
     print(f"confidence {got.confidence}   tokens in {got.tokens_in}, out {got.tokens_out}   latency {got.latency_ms} ms")

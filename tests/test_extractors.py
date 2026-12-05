@@ -90,6 +90,47 @@ def test_gemini_request_and_parse():
     assert e.fields["total"] == 1150.0 and (e.tokens_in, e.tokens_out, e.extractor) == (50, 20, "gemini")
 
 
+def _gemini_answer(answer: dict, seen: dict | None = None):
+    def h(req):
+        if seen is not None:
+            seen["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]})
+    return GeminiExtractor("KEY", "gemini-3.1-flash-lite", fake(h)).extract(b"Invoice", "text/plain", "a.txt")
+
+
+def test_gemini_prompt_asks_for_iban_and_po_number_as_fields():
+    """Regression (inv-083, live test): the prompt listed no iban or po_number key, so Gemini put both in its notes."""
+    seen: dict = {}
+    _gemini_answer(ANSWER, seen)
+    prompt = seen["body"]["systemInstruction"]["parts"][0]["text"]
+    assert "iban (" in prompt and "po_number (" in prompt and "never only in notes" in prompt
+
+
+def test_gemini_fills_iban_and_po_number_from_its_fields():
+    e = _gemini_answer(dict(ANSWER, iban="SA94 1095 5906 6220 0975 0747", po_number="PO-2026-0179"))
+    assert e.fields["iban"] == "SA9410955906622009750747" and e.fields["po_number"] == "PO-2026-0179"
+
+
+def test_gemini_answer_with_other_key_names_still_fills_the_fields():
+    e = _gemini_answer(dict(ANSWER, IBAN="SA9410955906622009750747", purchase_order_number="PO-2026-0179"))
+    assert e.fields["iban"] == "SA9410955906622009750747" and e.fields["po_number"] == "PO-2026-0179"
+
+
+def test_gemini_answer_like_the_live_inv_083_one_fills_the_fields_from_its_notes():
+    """The live answer: both values read, but only written in notes. They are moved to the fields, and a note says so."""
+    notes = ["The invoice shows IBAN SA94 1095 5906 6220 0975 0747 for payment.", "PO number PO-2026-0179 is printed in the header."]
+    e = _gemini_answer(dict(ANSWER, notes=notes))
+    assert e.fields["iban"] == "SA9410955906622009750747" and e.fields["po_number"] == "PO-2026-0179"
+    assert "iban was taken from the reader's notes" in e.notes and "po_number was taken from the reader's notes" in e.notes
+
+
+def test_notes_with_two_different_ibans_or_no_po_leave_the_fields_empty():
+    notes = ["IBAN SA9410955906622009750747 printed", "an older IBAN SA0445966054827265960708 is crossed out",
+             "the PO number is not shown", "P.O. Box 1234, Riyadh"]
+    e = _gemini_answer(dict(ANSWER, notes=notes))
+    assert e.fields["iban"] is None and e.fields["po_number"] is None
+
+
 def test_gemini_default_model():
     gemini = next(p for p in public_providers() if p["id"] == "gemini")
     assert gemini["model"] == "gemini-3.1-flash-lite" and gemini["alt_models"] == ["gemini-3.8-flash"]

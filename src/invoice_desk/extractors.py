@@ -210,6 +210,10 @@ Rules:
 def normalise(data: dict) -> tuple[dict, dict, list]:
     """Turn whatever a model returned into clean fields, per-field confidence and notes."""
     fields = empty_fields()
+    data = dict(data)
+    for k, names in _ALIASES.items():
+        if data.get(k) in (None, ""):
+            data[k] = next((data[n] for n in names if data.get(n) not in (None, "")), None)
     for k in ("invoice_number", "seller_name", "buyer_name", "qr_payload"):
         v = data.get(k)
         fields[k] = str(v).strip() if v not in (None, "") else None
@@ -236,14 +240,47 @@ def normalise(data: dict) -> tuple[dict, dict, list]:
             fields["line_items"].append(item)
     fc = {k: float(v) for k, v in (data.get("field_confidence") or {}).items() if isinstance(v, (int, float))}
     notes = [str(n) for n in (data.get("notes") or [])]
+    notes += _from_notes(notes, fields)
     return fields, fc, notes
 
 
+# The keys must name every field the desk reads. iban and po_number were once missing here, so Gemini put them in its
+# notes and the changed-IBAN and PO checks had nothing to check (docs/plans/langgraph.md, Findings).
 JSON_PROMPT = SYSTEM_PROMPT.replace("Call the record_invoice tool exactly once.",
     "Reply with a single JSON object and nothing else (no markdown fences). Keys: invoice_number, issue_date, due_date, seller_name, "
-    "seller_vat, buyer_name, buyer_vat, currency, subtotal, vat_amount, total, qr_payload, line_items "
-    "(list of {description, quantity, unit_price, line_total}), field_confidence (object: field name to 0-1), notes (list of strings). "
-    "Use null for anything absent.")
+    "seller_vat, buyer_name, buyer_vat, currency, subtotal, vat_amount, total, qr_payload, invoice_type (standard or simplified), "
+    "iban (the seller's bank account IBAN printed for payment, without spaces), po_number (the buyer's purchase order number "
+    "the invoice refers to), line_items (list of {description, quantity, unit_price, line_total, vat_category}), "
+    "field_confidence (object: field name to 0-1), notes (list of strings). Use null for anything absent. Put the IBAN and the "
+    "purchase order number in their own keys, never only in notes.")
+
+# Names a model may use instead of ours, for the two fields that once went missing.
+_ALIASES = {"iban": ("IBAN", "seller_iban", "bank_iban", "iban_number"),
+            "po_number": ("purchase_order", "purchase_order_number", "po", "po_no", "PO", "PO_number", "order_number")}
+_IBAN_IN_TEXT = re.compile(r"\bSA\s?\d{2}(?:\s?\d){20}\b")
+_PO_IN_TEXT = (re.compile(r"\b(PO-\d[\w/-]*)", re.I),
+               re.compile(r"(?:purchase\s+order|\bP\.?O\.?)(?:\s*(?:number|no\.?|#))?\s*[:#]?\s*(?:is\s+)?([A-Z0-9][A-Z0-9/-]*\d[A-Z0-9/-]*)", re.I))
+
+
+def _from_notes(notes: list[str], fields: dict) -> list[str]:
+    """Fill an empty iban or po_number from the model's own notes when the notes hold exactly one such value. The value
+    was still read by the model from the document; only the place it was put is corrected. Returns a note per field
+    filled, so a reviewer can see where the value came from."""
+    said = []
+    text = "\n".join(notes)
+    if not fields.get("iban"):
+        found = {re.sub(r"\s", "", m).upper() for m in _IBAN_IN_TEXT.findall(text)}
+        if len(found) == 1:
+            fields["iban"] = found.pop()
+            said.append("iban was taken from the reader's notes")
+    if not fields.get("po_number"):
+        for rx in _PO_IN_TEXT:
+            found = {m.rstrip(".,;:").upper() for m in rx.findall(text)}
+            if len(found) == 1:
+                fields["po_number"] = found.pop()
+                said.append("po_number was taken from the reader's notes")
+                break
+    return said
 
 
 def parse_json_loose(text: str) -> dict:
