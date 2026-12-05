@@ -7,3 +7,6 @@ node_modules/
 *.db
 .venv/
 launch/
+# LangGraph step 1b: checkpoints and the graph_demo.py desk database (with their -wal / -shm files)
+data/graph-checkpoints.sqlite*
+data/graph-demo.sqlite*

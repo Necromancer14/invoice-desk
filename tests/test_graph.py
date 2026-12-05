@@ -110,7 +110,8 @@ def test_a_failing_node_stores_a_failed_run():
 def test_no_edge_leads_from_the_copilot_to_approval():
     edges = build_graph(Desk(":memory:", today=TODAY, sync=True)).get_graph().edges
     after_copilot = {e.target for e in edges if e.source == "copilot"}
-    assert after_copilot == {"human_review"}
+    assert after_copilot == {"queue_review"}        # step 1b: stored as needs_review, then human_review pauses
+    assert {e.target for e in edges if e.source == "queue_review"} == {"human_review"}
     # nothing reachable from the copilot is an approval node
     reach, todo = set(), ["copilot"]
     while todo:

@@ -83,6 +83,37 @@ class DeskError(Exception):
         self.status = status
 
 
+def review_edits(fields: dict, decision: str, edits: dict | None, note: str) -> tuple[dict, list]:
+    """Check a reviewer's answer and apply their edits. Returns (final fields, names of the fields that changed).
+    No database and no clock: Desk.review and the graph's human_review node both call it, so they accept the same
+    answers. Raises DeskError for a bad decision, a rejection without a note, a note that is too long or a bad edit."""
+    if decision not in ("approve", "reject"):
+        raise DeskError("decision must be approve or reject")
+    if decision == "reject" and not (note or "").strip():
+        raise DeskError("add a note explaining the rejection")
+    if len(note or "") > MAX_REVIEW_NOTE:
+        raise DeskError(f"the note can be at most {MAX_REVIEW_NOTE} characters")
+    final = dict(fields)
+    changed = []
+    for k, v in (edits or {}).items():
+        if k not in FIELDS:
+            raise DeskError(f"unknown field {k}")
+        if k in NUMERIC:
+            v = to_number(v) if v not in (None, "") else None
+            if v is None and edits[k] not in (None, ""):
+                raise DeskError(f"{k} must be a number")
+        elif k in ("issue_date", "due_date") and v:
+            v = parse_date(v)
+            if not v:
+                raise DeskError(f"{k} is not a valid date")
+        elif k != "line_items":
+            v = (str(v).strip() or None) if v is not None else None
+        if final.get(k) != v:
+            changed.append(k)
+            final[k] = v
+    return final, changed
+
+
 class Desk:
     def __init__(self, db_path: str = ":memory:", today: date | None = None, sync: bool = False, workers: int = 2,
                  extractor_factory=None, seed_vendors: bool = False, clock: Callable[[], datetime] | None = None):
@@ -563,14 +594,24 @@ class Desk:
     def save_outcome(self, rid: int, fields: dict, meta: dict, results: list, decision: str, trace: list,
                      audit: bool = True) -> None:
         """Store a run's outcome: status, fields, extraction, results, rules version and trace, then the decision audit row.
-        audit=False stores the state without the audit row (a provisional save before the final one)."""
+        audit=False stores the state without the audit row (a provisional save before the final one).
+
+        Idempotent: calling it again for the same run writes the same row and no second run.decision audit row (the graph
+        may run a node twice after a crash). The update and the audit row are committed together."""
         done = self._now()                                # one moment for the outcome and its audit row
-        self.db.run("UPDATE runs SET status=?, fields=?, extraction=?, results=?, rules_version=?, trace=?, updated_at=?, "
-                    "decided_at=? WHERE id=?",
-                    (decision, dumps(fields), dumps(meta), dumps(results), self.rules_version(), dumps(trace), done,
-                     done if decision != "needs_review" else None, rid))
-        if audit:
-            self.audit("system", "run.decision", str(rid), decision, ts=done)
+        with self.db.transaction():
+            self.db.run("UPDATE runs SET status=?, fields=?, extraction=?, results=?, rules_version=?, trace=?, updated_at=?, "
+                        "decided_at=? WHERE id=?",
+                        (decision, dumps(fields), dumps(meta), dumps(results), self.rules_version(), dumps(trace), done,
+                         done if decision != "needs_review" else None, rid))
+            if audit and not self.decided_since_start(rid):
+                self.audit("system", "run.decision", str(rid), decision, ts=done)
+
+    def decided_since_start(self, rid: int) -> bool:
+        """True when the run already has a run.decision audit row since it was last submitted or reprocessed."""
+        last = self.db.one("SELECT action FROM audit WHERE target=? AND action IN ('run.submit','run.reprocess','run.decision') "
+                           "ORDER BY id DESC LIMIT 1", (str(rid),))
+        return bool(last) and last["action"] == "run.decision"
 
     def fail_run(self, rid: int, trace: list, exc: Exception) -> None:
         self._step(trace, "error", time.time(), f"{type(exc).__name__}: {exc}"[:300], ok=False)
@@ -891,43 +932,24 @@ class Desk:
             raise DeskError("evaluation runs are scored against the answer key, not reviewed", 409)
         if r["status"] != "needs_review":
             raise DeskError(f"run is {r['status']}, only runs waiting for review can be decided", 409)
-        if decision not in ("approve", "reject"):
-            raise DeskError("decision must be approve or reject")
-        if decision == "reject" and not (note or "").strip():
-            raise DeskError("add a note explaining the rejection")
-        if len(note or "") > MAX_REVIEW_NOTE:
-            raise DeskError(f"the note can be at most {MAX_REVIEW_NOTE} characters")
-        fields = loads(r["fields"], empty_fields())
-        final = dict(fields)
-        changed = []
-        for k, v in (edits or {}).items():
-            if k not in FIELDS:
-                raise DeskError(f"unknown field {k}")
-            if k in NUMERIC:
-                v = to_number(v) if v not in (None, "") else None
-                if v is None and edits[k] not in (None, ""):
-                    raise DeskError(f"{k} must be a number")
-            elif k in ("issue_date", "due_date") and v:
-                v = parse_date(v)
-                if not v:
-                    raise DeskError(f"{k} is not a valid date")
-            elif k != "line_items":
-                v = (str(v).strip() or None) if v is not None else None
-            if final.get(k) != v:
-                changed.append(k)
-                final[k] = v
+        final, changed = review_edits(loads(r["fields"], empty_fields()), decision, edits, note)
         conf = (loads(r["extraction"], {}) or {}).get("confidence", 1.0)
-        results = run_rules(self.rules(), final, self._ctx(rid, 1.0 if changed else conf))
+        results = self.recheck(rid, final, changed, conf)
         trace = loads(r["trace"], [])
         t = self._now()                                   # one moment for the decision, its trace step and its audit row
         trace.append(dict(step="human review", ms=0, ok=True, at=t,
                           detail=f"{actor} chose {decision}" + (f", corrected {', '.join(changed)}" if changed else "")))
         status = "approved_human" if decision == "approve" else "rejected_human"
-        self.db.run("UPDATE runs SET status=?, final_fields=?, results=?, edited=?, decision_by=?, decision_note=?, decided_at=?, "
-                    "updated_at=?, trace=? WHERE id=?",
-                    (status, dumps(final), dumps(results), 1 if changed else 0, actor, note, t, t, dumps(trace), rid))
-        self.audit(actor, f"review.{decision}", str(rid), (note or "") + (f" [edited: {', '.join(changed)}]" if changed else ""), ts=t)
+        with self.db.transaction():                       # the decision and its audit row are stored together or not at all
+            self.db.run("UPDATE runs SET status=?, final_fields=?, results=?, edited=?, decision_by=?, decision_note=?, decided_at=?, "
+                        "updated_at=?, trace=? WHERE id=?",
+                        (status, dumps(final), dumps(results), 1 if changed else 0, actor, note, t, t, dumps(trace), rid))
+            self.audit(actor, f"review.{decision}", str(rid), (note or "") + (f" [edited: {', '.join(changed)}]" if changed else ""), ts=t)
         return self.get_run(rid)
+
+    def recheck(self, rid: int, fields: dict, changed: list, confidence: float) -> list:
+        """The rules on a reviewer's final fields. Corrected fields were checked by a person, so confidence counts as 1."""
+        return run_rules(self.rules(), fields, self._ctx(rid, 1.0 if changed else confidence))
 
     def reprocess(self, rid: int, actor: str, llm: dict | None = None) -> None:
         r = self.db.one("SELECT status, mode FROM runs WHERE id=?", (rid,))

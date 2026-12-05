@@ -1,18 +1,25 @@
 """The nodes of the review graph, and the routing function between them.
 
-Plain functions: no langgraph import here. Each node takes the desk (and the AI settings, for extract) first, then the
-state, and returns only the keys it changes. build.py binds the desk so the graph sees one-argument nodes.
+Plain functions: no langgraph import here. Each node takes the desk (and the AI settings for extract, or the interrupt
+function for human_review) first, then the state, and returns only the keys it changes. build.py binds those first
+arguments so the graph sees one-argument nodes.
+
+Any node may run more than once for the same invoice: after a crash the graph carries on from the last checkpoint, which
+is the start of the node that was running, and human_review runs again from its first line when it is resumed. So every
+database write here is safe to repeat (see the docstring of each node).
 """
 from __future__ import annotations
 
 import time
 
 from ..agent import investigate
-from ..desk import Desk
+from ..desk import Desk, DeskError, review_edits
 from ..rules import run_rules
 from .state import ReviewState
 
 ROUTES = ("auto_approve", "auto_reject", "copilot", "human_review")
+GRAPH_ACTOR = "graph"                   # the actor the graph's own copilot runs as, in proposals and the audit log
+DONE_BY_PERSON = ("approved_human", "rejected_human")
 
 
 def _step(name: str, detail: str, ok: bool = True, desk: Desk | None = None) -> dict:
@@ -46,14 +53,14 @@ def route(state: ReviewState) -> str:
 
 
 def extract(desk: Desk, llm: dict | None, state: ReviewState) -> dict:
-    """Read the invoice (extractor plus QR scan). The steps it took go to the trace."""
+    """Read the invoice (extractor plus QR scan). The steps it took go to the trace. Writes nothing."""
     steps: list = []
     fields, meta = desk.read_invoice(state["run_id"], llm, steps)
     return dict(fields=fields, extraction=meta, trace=steps)
 
 
 def check(desk: Desk, state: ReviewState) -> dict:
-    """Run the rules, then choose the route. The rule engine is ordinary code; this node only calls it."""
+    """Run the rules, then choose the route. The rule engine is ordinary code; this node only calls it. Writes nothing."""
     t0 = time.time()
     results = run_rules(desk.rules(), state["fields"], desk._ctx(state["run_id"], state["extraction"]["confidence"]))
     types = {r["key"]: r["type"] for r in desk.rules()}
@@ -64,24 +71,85 @@ def check(desk: Desk, state: ReviewState) -> dict:
     return dict(results=results, route=where, trace=[step])
 
 
+def graph_proposal(desk: Desk, rid: int) -> dict | None:
+    """The proposal the graph's copilot already stored for this run, if any."""
+    return next((p for p in desk.proposals(rid, 50) if p.get("requested_by") == GRAPH_ACTOR), None)
+
+
 def copilot(desk: Desk, state: ReviewState) -> dict:
     """Investigate with the rule-based copilot and keep its proposal. It writes a proposal and nothing else: no status.
 
     The copilot reads the run from the database and refuses runs that are not waiting for review, so the run is stored
-    first as needs_review (without the decision audit row; the runner writes the final one). This path always ends in
-    human_review, so that is the status the run finishes with.
+    first as needs_review (without the decision audit row; queue_review writes it).
+
+    Safe to run twice: the provisional save, the proposal and the copilot's agent.* audit rows are one transaction, so a
+    crash leaves all of them or none. If they are already there, the stored proposal is reused and nothing is written.
     """
-    desk.save_outcome(state["run_id"], state["fields"], state["extraction"], state["results"], "needs_review",
-                      state["trace"], audit=False)
-    proposal = investigate(desk, state["run_id"], "graph", mode="rules")
+    rid = state["run_id"]
+    proposal = graph_proposal(desk, rid)
+    if proposal is None:
+        with desk.db.transaction():
+            desk.save_outcome(rid, state["fields"], state["extraction"], state["results"], "needs_review", state["trace"],
+                              audit=False)
+            proposal = investigate(desk, rid, GRAPH_ACTOR, mode="rules")
     return dict(proposal=proposal, trace=[_step("copilot", f"proposed {proposal.get('recommendation', 'hold')}", desk=desk)])
 
 
-def human_review(desk: Desk, state: ReviewState) -> dict:
-    """Park the invoice for a person. In this step the graph stops here; the interrupt comes later."""
+def queue_review(desk: Desk, state: ReviewState) -> dict:
+    """Store the run as needs_review, with its run.decision audit row, so it is in the review queue while the graph waits.
+
+    This is a node of its own because human_review may not write anything before it pauses (see there). Safe to run
+    twice: save_outcome writes the same row again and never a second run.decision row.
+    """
     switched_off = not any(x["status"] == "fail" and x["severity"] in ("review", "reject") for x in state["results"])
-    text = "auto-approve is switched off, sent to review" if switched_off else "sent to human review"
-    return dict(status="needs_review", trace=[_step("route", text, desk=desk)])
+    step = _step("route", "auto-approve is switched off, sent to review" if switched_off else "sent to human review", desk=desk)
+    desk.save_outcome(state["run_id"], state["fields"], state["extraction"], state["results"], "needs_review",
+                      state["trace"] + [step])
+    return dict(status="needs_review", trace=[step])
+
+
+def review_payload(state: ReviewState) -> dict:
+    """What a reviewer needs to decide, built from the state only. The AI key is never in the state, so it cannot be here."""
+    p = state.get("proposal")
+    return dict(
+        run_id=state["run_id"], filename=state.get("filename"), route=state.get("route"),
+        fields=state["fields"], confidence=(state.get("extraction") or {}).get("confidence"),
+        failed_checks=[dict(key=x["key"], name=x["name"], severity=x["severity"], detail=x.get("detail", ""))
+                       for x in state["results"] if x["status"] == "fail"],
+        proposal=None if not p else dict(id=p.get("id"), recommendation=p.get("recommendation"), summary=p.get("summary"),
+                                         reasons=p.get("reasons") or [], finished=p.get("finished", True)),
+    )
+
+
+def human_review(desk: Desk, ask, state: ReviewState) -> dict:
+    """Pause until a person decides, then check their answer.
+
+    ask is langgraph's interrupt() when the graph has a checkpointer, and None without one (run_graph, step 1a), in which
+    case the run simply stays needs_review.
+
+    IMPORTANT: nothing with a side effect may come before ask(). When the graph is resumed, LangGraph does not continue
+    from the line where interrupt() was called: it runs this whole function again from its first line, and this time
+    interrupt() returns the resume value instead of pausing. Anything above that call therefore runs once when the graph
+    pauses and again on every resume. Building the payload from the state is harmless to repeat; a database write, an
+    audit row or an e-mail would happen twice. That is why queue_review, a separate node before this one, stores the run.
+    """
+    if ask is None:
+        return dict(status="needs_review")
+    payload = review_payload(state)                  # pure: reads the state only
+    answer = ask(payload) or {}                      # pauses here; on resume, returns {decision, edits, note, actor}
+    # ---- below this line runs only once a person has answered
+    decision, edits, note = answer.get("decision"), answer.get("edits") or {}, answer.get("note") or ""
+    actor = (answer.get("actor") or "").strip()
+    if not actor:
+        raise DeskError("say who made the decision (actor)")
+    final, changed = review_edits(state["fields"], decision, edits, note)   # the same checks as Desk.review
+    results = state["results"]
+    if edits:                                        # the rules again on the corrected fields, for the record
+        results = desk.recheck(state["run_id"], final, changed, state["extraction"]["confidence"])
+    human = dict(decision=decision, edits=edits, changed=changed, note=note, actor=actor)
+    detail = f"{actor} chose {decision}" + (f", corrected {', '.join(changed)}" if changed else "")
+    return dict(human=human, results=results, status="approved_human" if decision == "approve" else "rejected_human",
+                trace=[_step("human review", detail, desk=desk)])
 
 
 def auto_approve(desk: Desk, state: ReviewState) -> dict:
@@ -93,7 +161,25 @@ def auto_reject(desk: Desk, state: ReviewState) -> dict:
 
 
 def finalize(desk: Desk, state: ReviewState) -> dict:
-    """The one place every path ends. Checks that a status was set; the runner stores the outcome."""
-    if state.get("status") not in ("approved", "rejected", "needs_review"):
-        raise ValueError(f"the graph ended without a status: {state.get('status')!r}")
-    return dict(trace=[_step("finalize", state["status"], desk=desk)])
+    """The one place every path ends, and where the outcome is stored.
+
+    After a person decided, it goes through Desk.review, the same path as the portal's review button, so the reviewer is
+    the audit actor. Otherwise save_outcome. Safe to run twice: a run that already carries a person's decision is left
+    alone, and save_outcome never writes a second run.decision row.
+    """
+    status = state.get("status")
+    if status not in ("approved", "rejected", "needs_review", *DONE_BY_PERSON):
+        raise ValueError(f"the graph ended without a status: {status!r}")
+    rid = state["run_id"]
+    step = _step("finalize", status, desk=desk)
+    human = state.get("human")
+    if human:
+        row = desk.db.one("SELECT status FROM runs WHERE id=?", (rid,))
+        stored = row["status"] if row else None
+        if stored == "needs_review":
+            desk.review(rid, human["decision"], human["actor"], human["edits"], human["note"])
+        elif stored not in DONE_BY_PERSON:           # already stored by an earlier run of this node: nothing to do
+            raise DeskError(f"run {rid} is {stored}, it cannot take the reviewer's decision", 409)
+    else:
+        desk.save_outcome(rid, state["fields"], state["extraction"], state["results"], status, state["trace"] + [step])
+    return dict(trace=[step])

@@ -13,6 +13,7 @@ graph TD;
 	extract(extract)
 	check(check)
 	copilot(copilot)
+	queue_review(queue_review)
 	human_review(human_review)
 	auto_approve(auto_approve)
 	auto_reject(auto_reject)
@@ -24,10 +25,11 @@ graph TD;
 	check -.-> auto_approve;
 	check -.-> auto_reject;
 	check -.-> copilot;
-	check -.-> human_review;
-	copilot --> human_review;
+	check -. &nbsp;human_review&nbsp; .-> queue_review;
+	copilot --> queue_review;
 	extract --> check;
 	human_review --> finalize;
+	queue_review --> human_review;
 	finalize --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0

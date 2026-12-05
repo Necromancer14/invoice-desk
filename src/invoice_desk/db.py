@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs(
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS eval_results(provider TEXT, model TEXT, sample_id TEX
 class DB:
     def __init__(self, path: str = ":memory:"):
         self.lock = threading.RLock()
+        self._depth = 0                         # how many transaction() blocks are open
         self.path = path
         self.in_memory = path == ":memory:" or path.startswith("file::memory:")
         self.conn = sqlite3.connect(path, check_same_thread=False)
@@ -46,8 +48,27 @@ class DB:
     def run(self, sql: str, args=()):
         with self.lock:
             cur = self.conn.execute(sql, args)
-            self.conn.commit()
+            if not self._depth:                 # inside transaction() the commit waits for the end of the block
+                self.conn.commit()
             return cur
+
+    @contextmanager
+    def transaction(self):
+        """Every write in the block is committed together at the end, or rolled back together if the block raises.
+        If the process dies inside the block, SQLite drops the uncommitted writes. Blocks may nest; the outermost one
+        commits. The lock is held for the whole block, so other threads wait instead of seeing half of it."""
+        with self.lock:
+            self._depth += 1
+            try:
+                yield
+            except BaseException:
+                self._depth -= 1
+                if not self._depth:
+                    self.conn.rollback()
+                raise
+            self._depth -= 1
+            if not self._depth:
+                self.conn.commit()
 
     def all(self, sql: str, args=()) -> list[dict]:
         with self.lock:

@@ -2,7 +2,7 @@
 
 A learning track on the `langgraph` branch. It rebuilds what `Desk.process()` does as a graph, so the two can be compared. Nothing here is merged into `dev` or `main`, and the core app does not import langgraph (it is the optional `graph` extra).
 
-Step 1a covers the graph without a pause for a person and without a checkpointer. Both come in later steps.
+Step 1a built the graph without a pause for a person and without a checkpointer. Step 1b adds both: `human_review` pauses with `interrupt()`, and a SQLite checkpointer keeps the paused run so it can be resumed after a restart (see [Step 1b](#step-1b-pause-and-resume) and [langgraph-hitl.md](langgraph-hitl.md)).
 
 The diagram is in [langgraph-graph.md](langgraph-graph.md). It is generated from the compiled graph by `write_mermaid`.
 
@@ -26,14 +26,15 @@ The graph reuses all four, so the old flow and the graph cannot drift apart in h
 | Key | Meaning |
 |---|---|
 | `run_id` | the stored invoice |
+| `filename` | its file name, for the reviewer |
 | `mode` | reading mode of the run, `rules` or `ai` |
 | `fields` | what the reader extracted |
 | `extraction` | reader metadata (confidence, extractor, model, notes) |
 | `results` | one entry per rule that ran |
 | `route` | which node the check step chose |
 | `proposal` | the copilot's advice, if it ran |
-| `human` | the reviewer's decision (empty until the interrupt step) |
-| `status` | `approved`, `rejected` or `needs_review` |
+| `human` | the reviewer's answer after a resume: decision, edits, changed fields, note, actor |
+| `status` | `approved`, `rejected`, `needs_review`, or `approved_human` / `rejected_human` after a person decided |
 | `trace` | steps from every node, joined with an append reducer |
 
 The AI key is not in the state. `build_graph(desk, llm)` holds it in a closure that only the extract node uses, so a checkpointer added later cannot save it.
@@ -45,12 +46,13 @@ The AI key is not in the state. `build_graph(desk, llm)` holds it in a closure t
 | `extract` | `desk.read_invoice` | `fields`, `extraction`, trace steps |
 | `check` | runs the rules, picks the route | `results`, `route`, a validate step |
 | `copilot` | rule-based `agent.investigate`, mode `rules` | `proposal`, a step. Never `status` |
-| `human_review` | sets status `needs_review` (for now the graph ends here) | `status`, a route step |
+| `queue_review` | stores the run as `needs_review` with its `run.decision` row (1b) | `status`, a route step |
+| `human_review` | pauses with `interrupt(payload)`; on resume checks the answer and re-runs the rules on edits | `human`, `results`, `status`, a step |
 | `auto_approve` | sets status `approved` | `status`, a route step |
 | `auto_reject` | sets status `rejected` | `status`, a route step |
-| `finalize` | checks a status was set | a finalize step |
+| `finalize` | stores the outcome: `save_outcome`, or `Desk.review` after a person decided | a finalize step |
 
-`run_graph(desk, rid)` starts the run, streams the graph, then stores the result with `save_outcome`. On any error it stores a failed run with `fail_run`.
+`run_graph(desk, rid)` (step 1a, no checkpointer, no pause) starts the run and streams the graph; `finalize` stores the result. On any error it stores a failed run with `fail_run`. Step 1b adds `start`, `resume` and `pending` in the same module.
 
 ## Edges
 
@@ -58,10 +60,12 @@ The AI key is not in the state. `build_graph(desk, llm)` holds it in a closure t
 START -> extract -> check -> (route)
   auto_reject  -> finalize
   auto_approve -> finalize
-  human_review -> finalize
-  copilot      -> human_review -> finalize
+  human_review -> queue_review -> human_review -> finalize
+  copilot      -> queue_review -> human_review -> finalize
 finalize -> END
 ```
+
+The route is still called `human_review`; since step 1b it passes through `queue_review` first (a path map on the conditional edge).
 
 `route_for` picks the branch, in this order:
 
@@ -72,11 +76,11 @@ finalize -> END
 
 A failed rule of severity info never blocks, as in `decide()`.
 
-The copilot has one exit, to `human_review`. There is no edge from `copilot` to `auto_approve`, and the node returns no `status`, so it cannot approve anything. Its proposal may say "approve" as advice; a person still decides. A test checks the edges and the returned keys.
+The copilot has one exit, to `queue_review` and then `human_review`. There is no edge from `copilot` to `auto_approve`, and the node returns no `status`, so it cannot approve anything. Its proposal may say "approve" as advice; a person still decides. A test checks the edges and the returned keys.
 
 ### One detail about the copilot and the database
 
-The rule-based copilot reads the run from the database and refuses runs that are not waiting for review. So the `copilot` node first stores the run as `needs_review` with `save_outcome(..., audit=False)`, then investigates. The runner stores the final outcome afterwards with the audit row, so there is one `run.decision` row per run. A test checks this.
+The rule-based copilot reads the run from the database and refuses runs that are not waiting for review. So the `copilot` node first stores the run as `needs_review` with `save_outcome(..., audit=False)`, then investigates. `queue_review` stores it again with the audit row, so there is one `run.decision` row per run. A test checks this.
 
 ## Why the rule engine stays plain code
 
@@ -91,6 +95,36 @@ The rule-based copilot reads the run from the database and refuses runs that are
 
 The graph stores two extra trace steps the old flow does not (`copilot` on that path, and `finalize`). Everything else in the stored trace is the same.
 
+## Step 1b: pause and resume
+
+`graph/runner.py`:
+
+| Function | What it does |
+|---|---|
+| `start(desk, rid)` | runs the invoice on thread `run-<id>` until the end or the pause. Returns `{status: "paused", payload}` or the stored status. Calling it again returns the same pause or status, or carries on from the last checkpoint if the process died part way |
+| `resume(desk, rid, decision, edits, note, actor)` | checks the answer first (a bad one leaves the run paused), then `Command(resume=...)`. `finalize` stores the decision through `Desk.review`, with the reviewer as the audit actor. Raises `NotPaused` if the run is not waiting |
+| `pending(desk)` | every thread in the checkpointer, then `get_state`, `state.next` and the interrupt payload; leaves out runs that are no longer `needs_review` in the desk database |
+
+The payload holds the run id, file name, route, fields, confidence, failed checks and the copilot's proposal (if any). It is built from the state alone, and the AI key is never in the state.
+
+Checkpoints go to their own file, `INVOICE_DESK_GRAPH_DB` (default `data/graph-checkpoints.sqlite`, gitignored), not the desk database.
+
+### Safe to run twice
+
+A node can run more than once for the same invoice: after a crash the graph restarts the node that was running, and `human_review` re-runs from its first line on every resume. So:
+
+- `DB.transaction()` commits a group of writes together or not at all.
+- `copilot`: the provisional save, the proposal and the `agent.*` audit rows are one transaction. If a graph proposal for the run already exists, it is reused and nothing is written.
+- `save_outcome` writes `run.decision` only if there is none since the run's last `run.submit` or `run.reprocess`.
+- `finalize` leaves a run alone if it already carries a person's decision.
+- `human_review` writes nothing at all. `queue_review` exists so the run is in the review queue before the pause.
+
+A test makes the copilot crash right after its writes, checks nothing was kept, then starts again from a new process and checks there is one proposal and one decision row.
+
+### Hands-on
+
+`tools/graph_demo.py` (`load`, `pending`, `show <id>`, `resume <id> approve|reject`, `reset`) uses `data/graph-demo.sqlite` as the desk database. Each command is a new process, so pausing, closing the terminal and resuming later is the normal way to use it.
+
 ## Glossary
 
 - **StateGraph**: the builder class from langgraph. You give it a state type, add nodes and edges, then compile it. In this repo, `build_graph` in `graph/build.py` creates `StateGraph(ReviewState)`.
@@ -98,9 +132,15 @@ The graph stores two extra trace steps the old flow does not (`copilot` on that 
 - **State**: the shared record that moves through the graph, so each node sees what the earlier ones produced. Here `ReviewState` in `graph/state.py`.
 - **Reducer**: a rule for how a returned value is combined with what is already in that key, instead of replacing it. Here `trace` uses `operator.add`, so every node's steps are appended and none are lost.
 - **Conditional edge**: an edge whose destination is chosen at run time by a function. Here `route` after `check` picks `auto_approve`, `auto_reject`, `copilot` or `human_review`.
-- **Compile**: turns the builder into a runnable graph and checks it is well formed (no missing nodes or dead ends). Here `g.compile()` at the end of `build_graph`; the compiled graph is what `run_graph` streams.
+- **Compile**: turns the builder into a runnable graph and checks it is well formed (no missing nodes or dead ends). Here `g.compile(checkpointer=...)` at the end of `build_graph`; the compiled graph is what `run_graph`, `start` and `resume` run.
+- **Checkpointer**: saves the state after every step, per thread, so a run can stop and continue later. Here a `SqliteSaver` from `open_checkpointer()` in `graph/build.py`, on the file `INVOICE_DESK_GRAPH_DB` (default `data/graph-checkpoints.sqlite`). Without one, `interrupt()` cannot work, so `run_graph` builds the graph without it and does not pause.
+- **thread_id**: the key that groups one run's checkpoints. Here one thread per invoice, `"run-<id>"`, made by `thread()` in `graph/runner.py`. `pending` lists the threads in the checkpointer to find paused runs.
+- **interrupt**: a call inside a node that stops the graph and hands a payload to whoever is running it. The checkpointer keeps the paused state. Here `human_review` in `graph/nodes.py` calls it (passed in from `build.py` as `ask`) with the payload from `review_payload`. The caller sees it in `get_state(...).interrupts`; `start` returns it as `{status: "paused", payload}`.
+- **Command(resume=...)**: how a paused graph is continued. The value becomes the return value of `interrupt()` inside the node. Here `resume()` in `graph/runner.py` sends `Command(resume={decision, edits, note, actor})`.
+- **Durable execution**: a run outlives the process that started it. Every step is checkpointed, so after a restart (or a crash) the graph continues from the last saved step instead of from the beginning. Here a paused run can be resumed from a new terminal with `tools/graph_demo.py`, and `start` carries a half-finished thread on from its last checkpoint. `test_a_paused_run_survives_a_restart` and `test_a_crash_inside_the_copilot_leaves_nothing_and_a_second_start_carries_on` in `tests/test_graph_hitl.py` check it.
+- **Node re-runs from the start on resume**: LangGraph does not continue from the line where `interrupt()` was called. On resume it runs the whole node again from its first line, and this time `interrupt()` returns the resume value. So anything before the call runs twice. Here `human_review` only builds the payload from the state before the call (the comment in the node explains why), and the database write it would otherwise need lives in `queue_review`, a node of its own. The same idea is behind the idempotent `copilot`, `save_outcome` and `finalize`: any node may run again.
 
 ## Next steps (not done yet)
 
-- 1b: pause at `human_review` with an interrupt, and a SQLite checkpointer so a paused run survives a restart.
-- Resume from the portal's review action.
+- Resume from the portal's review action (the portal still uses `Desk.review` directly; both end in the same database path).
+- AI copilot mode in the graph; it needs the key on resume, which must not go into the state.

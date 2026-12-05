@@ -1,45 +1,71 @@
-"""Wires the nodes into a LangGraph StateGraph and compiles it.
+"""Wires the nodes into a LangGraph StateGraph and compiles it, and opens the SQLite checkpointer.
 
-This is the only module that imports langgraph, so the core app never needs it installed.
+This package is the only place that imports langgraph, so the core app never needs it installed.
 """
 from __future__ import annotations
 
+import os
+import sqlite3
 from functools import partial
 from pathlib import Path
 
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 
 from ..desk import Desk
 from . import nodes
 from .state import ReviewState
 
-DOC = Path(__file__).resolve().parents[3] / "docs" / "plans" / "langgraph-graph.md"
+ROOT = Path(__file__).resolve().parents[3]
+DOC = ROOT / "docs" / "plans" / "langgraph-graph.md"
+DEFAULT_CHECKPOINTS = ROOT / "data" / "graph-checkpoints.sqlite"
 
 
-def build_graph(desk: Desk, llm: dict | None = None):
+def checkpoint_path() -> Path:
+    """Where paused and finished graph runs are kept: INVOICE_DESK_GRAPH_DB, or data/graph-checkpoints.sqlite."""
+    return Path(os.environ.get("INVOICE_DESK_GRAPH_DB") or DEFAULT_CHECKPOINTS)
+
+
+def open_checkpointer(path: str | Path | None = None) -> SqliteSaver:
+    """A SqliteSaver on its own file (not the desk database). Every step of every run is saved there, per thread."""
+    p = Path(path) if path else checkpoint_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    saver = SqliteSaver(sqlite3.connect(str(p), check_same_thread=False))
+    saver.setup()
+    return saver
+
+
+def build_graph(desk: Desk, checkpointer=None, llm: dict | None = None):
     """The compiled review graph for this desk.
 
+    checkpointer: with one, human_review pauses with interrupt() and the run can be resumed later, even by another
+    process. Without one (run_graph, step 1a) there is no pause and the run stays needs_review.
     llm is the per-request AI key. It is closed over here and used only by the extract node; it is never put in the
-    state, so a checkpointer added later cannot store it.
+    state, so the checkpointer cannot store it.
     """
     g = StateGraph(ReviewState)
     g.add_node("extract", partial(nodes.extract, desk, llm))
     g.add_node("check", partial(nodes.check, desk))
     g.add_node("copilot", partial(nodes.copilot, desk))
-    g.add_node("human_review", partial(nodes.human_review, desk))
+    g.add_node("queue_review", partial(nodes.queue_review, desk))
+    g.add_node("human_review", partial(nodes.human_review, desk, interrupt if checkpointer is not None else None))
     g.add_node("auto_approve", partial(nodes.auto_approve, desk))
     g.add_node("auto_reject", partial(nodes.auto_reject, desk))
     g.add_node("finalize", partial(nodes.finalize, desk))
 
     g.add_edge(START, "extract")
     g.add_edge("extract", "check")
-    g.add_conditional_edges("check", nodes.route, list(nodes.ROUTES))
-    g.add_edge("copilot", "human_review")          # the copilot's only exit: a person decides next
+    # the route named human_review goes through queue_review first, which stores the run before the pause
+    g.add_conditional_edges("check", nodes.route, {"auto_approve": "auto_approve", "auto_reject": "auto_reject",
+                                                    "copilot": "copilot", "human_review": "queue_review"})
+    g.add_edge("copilot", "queue_review")          # the copilot's only exit: queued for a person, who decides next
+    g.add_edge("queue_review", "human_review")
     g.add_edge("human_review", "finalize")
     g.add_edge("auto_approve", "finalize")
     g.add_edge("auto_reject", "finalize")
     g.add_edge("finalize", END)
-    return g.compile()
+    return g.compile(checkpointer=checkpointer)
 
 
 def write_mermaid(graph, path: Path = DOC) -> str:
