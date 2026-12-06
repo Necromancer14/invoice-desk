@@ -321,10 +321,10 @@ class ClaudeExtractor:
             block = {"type": "text", "text": "<invoice>\n" + blob.decode("utf-8", "replace") + "\n</invoice>"}
         return [block, {"type": "text", "text": "Extract this invoice by calling record_invoice."}]
 
-    @traced("extract_invoice", meta=extractor_meta("raw"))
+    @traced("extract_invoice", run_type="llm", meta=extractor_meta("raw"), provider="anthropic")
     def extract(self, blob: bytes, content_type: str, filename: str = "") -> Extraction:
         t0 = time.time()
-        resp = self.client.messages.create(
+        resp =self.client.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
             system=SYSTEM_PROMPT,

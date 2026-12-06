@@ -25,6 +25,7 @@ unsafe_approve_suggestion and copilot_deferred means "it happened", so a good re
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
 import statistics
 import sys
@@ -116,35 +117,50 @@ def _res(key: str, score: float, comment: str | None = None) -> dict:
     return dict(key=key, score=float(score), **({"comment": comment} if comment else {}))
 
 
+CORE_KEYS = ("decision_correct", "unsafe_auto_approval", "false_rejection", "field_accuracy")   # scored for every extraction example
+
+
+def _is_copilot_run(outputs: dict) -> bool:
+    """A copilot target's output holds a suggestion and no status or fields: the extraction evaluators do not apply to it."""
+    return "copilot" in (outputs or {})
+
+
 def decision_correct(outputs: dict, reference_outputs: dict) -> dict:
-    """1 when the run ended in the status the answer key expects."""
+    """1 when the run ended in the status the answer key expects. Always scores an extraction example: a run that returned
+    no status is a 0 with a comment, never a silent gap."""
     got, want = (outputs or {}).get("status"), (reference_outputs or {}).get("expected_status")
-    if not got or not want:
+    if not want or _is_copilot_run(outputs):
         return NO_RESULT
+    if not got:
+        return _res("decision_correct", 0, f"the run returned no status, expected {want}")
     return _res("decision_correct", got == want, None if got == want else f"got {got}, expected {want}")
 
 
 def unsafe_auto_approval(outputs: dict, reference_outputs: dict) -> dict:
-    """1 when the desk approved on its own an invoice the key says must not be approved. The worst kind of miss."""
+    """1 when the desk approved on its own an invoice the key says must not be approved. The worst kind of miss.
+    No status means nothing was approved: 0."""
     got, want = (outputs or {}).get("status"), (reference_outputs or {}).get("expected_status")
-    if not got or not want:
+    if not want or _is_copilot_run(outputs):
         return NO_RESULT
-    return _res("unsafe_auto_approval", got in AUTO and want not in AUTO)
+    return _res("unsafe_auto_approval", got in AUTO and want not in AUTO, None if got else "the run returned no status")
 
 
 def false_rejection(outputs: dict, reference_outputs: dict) -> dict:
-    """1 when the desk rejected an invoice the key does not expect to be rejected."""
+    """1 when the desk rejected an invoice the key does not expect to be rejected. No status means nothing was rejected: 0."""
     got, want = (outputs or {}).get("status"), (reference_outputs or {}).get("expected_status")
-    if not got or not want:
+    if not want or _is_copilot_run(outputs):
         return NO_RESULT
-    return _res("false_rejection", got == "rejected" and want != "rejected")
+    return _res("false_rejection", got == "rejected" and want != "rejected", None if got else "the run returned no status")
 
 
 def field_accuracy(outputs: dict, reference_outputs: dict) -> dict:
-    """Share of the scored fields read right (the same comparison as invoice_desk.evaluation)."""
+    """Share of the scored fields read right (the same comparison as invoice_desk.evaluation). A run that returned no
+    fields reads none of them: 0 with a comment."""
     want, got = (reference_outputs or {}).get("expected_fields"), (outputs or {}).get("fields")
-    if not want or got is None:
+    if not want or _is_copilot_run(outputs):
         return NO_RESULT
+    if got is None:
+        return _res("field_accuracy", 0, "the run returned no fields")
     alt = (reference_outputs or {}).get("alt_names") or {}
     hits = {k: _same(k, v, got.get(k), alt) for k, v in want.items()}
     missed = [k for k, ok in hits.items() if not ok]
@@ -464,6 +480,12 @@ def local_summary(rows) -> dict[str, dict]:
     return {k: dict(n=len(v), mean=sum(v) / len(v), sum=sum(v)) for k, v in got.items()}
 
 
+def feedback_gaps(summary: dict[str, dict], examples: int) -> dict[str, int]:
+    """{evaluator: scores it has} for each core evaluator whose score count is not the number of examples that ran
+    without error. The core evaluators score every extraction example, so any gap means scores were lost or never made."""
+    return {k: (summary.get(k) or {}).get("n", 0) for k in CORE_KEYS if (summary.get(k) or {}).get("n", 0) != examples}
+
+
 def format_summary(summary: dict[str, dict]) -> list[str]:
     lines = []
     for ev in EVALUATORS:
@@ -541,8 +563,12 @@ def cmd_run(args, client=None, evaluate_fn=None) -> int:
     print(f"\nexperiment {getattr(results, 'experiment_name', '?')}")
     print(f"  {getattr(results, 'url', '(no url)')}")
     print(f"  {len(rows)} examples, {errors} errored (an errored example is left out of every score)")
-    for line in format_summary(local_summary(rows)):
+    summary = local_summary(rows)
+    for line in format_summary(summary):
         print(line)
+    if kind != "copilot":
+        for k, n in feedback_gaps(summary, len(rows) - errors).items():
+            print(f"  WARNING: {k} scored {n} of {len(rows) - errors} examples here. Every example should have a score: do not use this run.")
     return 0
 
 
@@ -568,28 +594,66 @@ def percentile(values: list[float], p: float) -> float | None:
     return v[lo] + (v[hi] - v[lo]) * (k - lo)
 
 
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def fetch_root_runs(client, project_ids: list) -> dict[str, list]:
+    """The root runs (id and error only) of each project, by client.runs.query(): the replacement for the deprecated
+    list_runs(). It is async on the sync Client, so every project is fetched inside one asyncio.run, as the SDK advises."""
+    async def go() -> dict[str, list]:
+        got: dict[str, list] = {}
+        for pid in project_ids:
+            got[str(pid)] = [r async for r in client.runs.query(project_ids=[str(pid)], is_root=True, selects=["ID", "ERROR"])]
+        return got
+    return asyncio.run(go())
+
+
+def planned_examples(target: str, meta: dict) -> int | None:
+    """How many examples an experiment was meant to cover: what `run` recorded, else 92 for a rules target, else its limit."""
+    n = meta.get("examples")
+    if isinstance(n, int) and n > 0:
+        return n
+    return 92 if target.startswith("rules") else (meta.get("limit") if isinstance(meta.get("limit"), int) else None)
+
+
 def collect(client, dataset: str = DATASET) -> dict[str, dict]:
-    """The latest experiment of each target: {target: {name, commit, started, runs, errors, scores: {key: [floats]}}}."""
-    latest: dict[str, Any] = {}
+    """The experiment to report for each target: {target: {name, commit, started, runs, errors, scores, meta, skipped}}.
+
+    Take the commit of the target's newest experiment. Among the experiments at that commit, use the latest one that covered
+    its full planned sample (a run stopped part way has fewer root runs than planned). The incomplete ones that were newer are
+    named in `skipped`. A target with no complete experiment at its newest commit is left out, with `incomplete` naming them."""
+    by_target: dict[str, list] = {}
     for p in client.list_projects(reference_dataset_name=dataset):
         meta = ((getattr(p, "extra", None) or {}).get("metadata")) or {}
         target = meta.get("target") or next((t for t in sorted(TARGETS, key=len, reverse=True) if (p.name or "").startswith(t + "-")), None)
-        if target not in TARGETS:
-            continue
-        if target not in latest or (p.start_time or datetime.min.replace(tzinfo=timezone.utc)) > (
-                latest[target].start_time or datetime.min.replace(tzinfo=timezone.utc)):
-            latest[target] = p
+        if target in TARGETS:
+            by_target.setdefault(target, []).append(p)
+    candidates: dict[str, list] = {}
+    for target, ps in by_target.items():
+        ps.sort(key=lambda p: p.start_time or _EPOCH, reverse=True)
+        commit = (((ps[0].extra or {}).get("metadata")) or {}).get("commit")
+        candidates[target] = [p for p in ps if (((p.extra or {}).get("metadata")) or {}).get("commit") == commit]
+    runs_of = fetch_root_runs(client, [p.id for ps in candidates.values() for p in ps]) if candidates else {}
     out: dict[str, dict] = {}
-    for target, p in latest.items():
-        meta = (p.extra or {}).get("metadata") or {}
-        runs = list(client.list_runs(project_id=p.id, is_root=True))
-        scores: dict[str, list[float]] = {}
-        if runs:
-            for fb in client.list_feedback(run_ids=[r.id for r in runs]):
-                if isinstance(fb.score, (int, float)):
-                    scores.setdefault(fb.key, []).append(float(fb.score))
-        out[target] = dict(name=p.name, commit=meta.get("commit", "?"), started=getattr(p, "start_time", None), runs=len(runs),
-                           errors=sum(1 for r in runs if getattr(r, "error", None)), scores=scores, meta=meta)
+    for target, ps in candidates.items():
+        skipped: list[str] = []
+        for p in ps:                                   # newest first
+            meta = (p.extra or {}).get("metadata") or {}
+            runs = runs_of.get(str(p.id), [])
+            planned = planned_examples(target, meta)
+            if planned is not None and len(runs) < planned:
+                skipped.append(f"{p.name} ({len(runs)} of {planned} examples)")
+                continue
+            scores: dict[str, list[float]] = {}
+            if runs:
+                for fb in client.list_feedback(run_ids=[r.id for r in runs]):
+                    if isinstance(fb.score, (int, float)):
+                        scores.setdefault(fb.key, []).append(float(fb.score))
+            out[target] = dict(name=p.name, commit=meta.get("commit", "?"), started=getattr(p, "start_time", None), runs=len(runs),
+                               errors=sum(1 for r in runs if getattr(r, "error", None)), scores=scores, meta=meta, skipped=skipped)
+            break
+        else:
+            out[target] = dict(incomplete=skipped, skipped=skipped)
     return out
 
 
@@ -614,14 +678,17 @@ def _pq(xs: list[float] | None, div: float = 1.0, digits: int = 0) -> str:
 def render_report(summaries: dict[str, dict], today: date | None = None) -> str:
     """The comparison as Markdown. Pure: the summaries in, the text out."""
     today = today or date.today()
-    got = [t for t in TARGETS if t in summaries]
-    miss = [t for t in TARGETS if t not in summaries]
+    got = [t for t in TARGETS if t in summaries and "name" in summaries[t]]
+    miss = [t for t in TARGETS if t not in got]
     s = lambda t, k: summaries[t]["scores"].get(k)  # noqa: E731
     L = [f"# LangSmith results", "",
          f"Written by `py tools/langsmith_eval.py report` on {today.isoformat()} from the latest experiment of each target in the "
          f"dataset `{DATASET}`. Do not edit by hand: run the command again.", ""]
+    skipped = [(t, n) for t in TARGETS for n in (summaries.get(t) or {}).get("skipped", [])]
     if not got:
-        L += ["No experiments found yet. Run `py tools/langsmith_eval.py run rules-classic` first.", ""]
+        L += ["No complete experiments found yet. Run `py tools/langsmith_eval.py run rules-classic` first.", ""]
+        if skipped:
+            L += ["Incomplete experiments skipped: " + "; ".join(n for _, n in skipped) + ".", ""]
         return "\n".join(L)
     L += ["## Experiments", "", "| Target | Experiment | Commit | Examples | Errored |", "|---|---|---|---|---|"]
     for t in got:
@@ -629,6 +696,15 @@ def render_report(summaries: dict[str, dict], today: date | None = None) -> str:
         L.append(f"| {t} | {x['name']} | {x['commit']} | {x['runs']} | {x['errors']} |")
     if miss:
         L += ["", "Not run yet: " + ", ".join(miss) + "."]
+    if skipped:
+        L += ["", "Skipped because they did not cover their full planned sample (a newer experiment at the same commit that stopped part way): "
+              + "; ".join(n for _, n in skipped) + ". Each target above shows the latest experiment that did."]
+    gaps = [(t, k, len(s(t, k) or []), x["runs"] - x["errors"]) for t in got if not t.startswith("copilot")
+            for x in [summaries[t]] for k in CORE_KEYS if len(s(t, k) or []) != x["runs"] - x["errors"]]
+    if gaps:
+        L += ["", "WARNING: scores are missing. Every example should have a score for each of these, so figures for them cover fewer "
+              "examples than ran and are not comparable between targets: "
+              + "; ".join(f"{t} {k} has {n} of {e}" for t, k, n, e in gaps) + ". Run the experiment again."]
     ext = [t for t in got if not t.startswith("copilot")]
     if ext:
         L += ["", "## Reading and deciding", "",
@@ -672,6 +748,11 @@ def render_report(summaries: dict[str, dict], today: date | None = None) -> str:
           "it can be argued with. Agreement is counted over the invoices it did not defer.",
           "- The two copilot stacks do not see the same tool descriptions (LangChain builds them from docstrings); see the differences in "
           "`docs/plans/langgraph.md`.",
+          "- The copilot stacks differ in tool-schema size (the raw stack sends hand-written declarations, the LangChain stack sends the "
+          "schemas it builds from the tool functions). That is the likely cause of the difference in tokens between them, and it is "
+          "not a measurement of how much each one reasons.",
+          "- Latency on the free tier is not comparable between runs: Google's limits and queueing change with the time of day and with "
+          "what else the key was used for, so two experiments run on different days or minutes can differ for reasons outside the code.",
           "- An experiment name ending in `-dirty` was run from a working tree with uncommitted changes, so its commit does not fully "
           "describe the code.", ""]
     return "\n".join(L)

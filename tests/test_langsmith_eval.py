@@ -65,9 +65,22 @@ def test_decision_correct_and_the_two_unsafe_counters():
         assert score(lse.false_rejection, out, ref) == false_rej, (got, want)
 
 
+def test_the_core_evaluators_always_score_an_extraction_example_even_when_the_run_returned_nothing():
+    """A gap in the scores hid the parity question once: a missing status or fields is a 0 with a comment, never a silent skip."""
+    for out in ({}, None, {"status": None}):
+        assert lse.decision_correct(out, REF)["score"] == 0 and "no status" in lse.decision_correct(out, REF)["comment"]
+        assert lse.unsafe_auto_approval(out, REF)["score"] == 0 and lse.false_rejection(out, REF)["score"] == 0
+    bare = lse.field_accuracy({"status": "approved"}, REF)
+    assert bare["score"] == 0 and "no fields" in bare["comment"]
+
+
+def test_the_core_evaluators_leave_copilot_runs_alone():
+    out = dict(copilot=dict(recommended="hold", deferred=False))
+    for ev in (lse.decision_correct, lse.unsafe_auto_approval, lse.false_rejection, lse.field_accuracy):
+        assert ev(out, REF) == lse.NO_RESULT
+
+
 def test_evaluators_say_nothing_when_they_do_not_apply():
-    assert lse.decision_correct({}, REF) == lse.NO_RESULT and lse.decision_correct(None, REF) == lse.NO_RESULT
-    assert lse.field_accuracy({"status": "approved"}, REF) == lse.NO_RESULT
     for ev in (lse.copilot_agreement, lse.unsafe_approve_suggestion, lse.copilot_deferred):
         assert ev(dict(status="approved", fields={}), REF) == lse.NO_RESULT        # an extraction run has no copilot
     assert lse.tokens(dict(tokens_in=0, tokens_out=0), REF) == lse.NO_RESULT        # a rules run calls no model
@@ -235,6 +248,26 @@ def test_the_graph_target_reaches_the_same_decisions_as_the_classic_one():
     classic = _status_by_file(lse.make_plan("rules-classic", None, 4, "m", ""))
     graph = _status_by_file(lse.make_plan("rules-graph", None, 4, "m", ""))
     assert {f: o["status"] for f, o in graph.items()} == {f: o["status"] for f, o in classic.items()}
+
+
+def test_both_rules_targets_return_the_same_fields_and_every_core_evaluator_scores_all_92():
+    """The parity question of the first LangSmith run: 85.5% against 84.5% field accuracy and 91 against 92 scored examples.
+    Run locally, the two targets return identical outputs and identical scores for every example."""
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    examples = {e["inputs"]["file"]: e["outputs"] for e in lse.build_examples()}
+    classic = _status_by_file(lse.make_plan("rules-classic", None, 4, "m", ""))
+    graph = _status_by_file(lse.make_plan("rules-graph", None, 4, "m", ""))
+    assert classic.keys() == graph.keys() and len(classic) == 92
+    for f in classic:
+        a, b = classic[f], graph[f]
+        assert {k: v for k, v in a.items() if k != "latency_ms"} == {k: v for k, v in b.items() if k != "latency_ms"}, f
+        assert set(a) == set(b) and "fields" in a and "status" in a
+    for name in lse.CORE_KEYS:
+        ev = getattr(lse, name)
+        for outs in (classic, graph):
+            scores = [ev(outs[f], examples[f]) for f in outs]
+            assert all("score" in s for s in scores), name              # no example is left without a score
+        assert [ev(classic[f], examples[f]) for f in classic] == [ev(graph[f], examples[f]) for f in graph], name
 
 
 def test_the_rules_evaluators_on_the_real_outputs_match_the_evaluations_own_figures():
@@ -528,32 +561,116 @@ def test_the_report_has_the_tables_the_sample_sizes_and_the_caveats():
 
 
 def test_the_report_with_nothing_run_says_so():
-    assert "No experiments found" in lse.render_report({})
+    assert "No complete experiments found" in lse.render_report({})
+    text = lse.render_report({"rules-classic": dict(incomplete=["rules-classic-x (3 of 92 examples)"], skipped=["rules-classic-x (3 of 92 examples)"])})
+    assert "No complete experiments found" in text and "rules-classic-x (3 of 92 examples)" in text
 
 
-def test_collect_takes_the_latest_experiment_of_each_target_and_its_feedback():
-    def proj(name, target, day, pid):
-        return SimpleNamespace(id=pid, name=name, extra=dict(metadata=dict(target=target, commit="c1")), start_time=datetime(2026, 12, day, tzinfo=timezone.utc))
-    projects = [proj("rules-classic-old", "rules-classic", 1, "p1"), proj("rules-classic-new", "rules-classic", 5, "p2"),
-                SimpleNamespace(id="p3", name="something-else", extra={}, start_time=None)]
+def test_the_report_names_skipped_experiments_and_warns_about_missing_scores():
+    full = dict(decision_correct=[1] * 9, unsafe_auto_approval=[0] * 8, false_rejection=[0] * 9, field_accuracy=[1] * 9)   # 10 ran, 1 errored
+    summary = fake_summary("rules-classic", **full)
+    summary["skipped"] = ["rules-classic-abc1234-stopped (4 of 10 examples)"]
+    text = lse.render_report({"rules-classic": summary}, today=date(2026, 12, 6))
+    assert "rules-classic-abc1234-stopped (4 of 10 examples)" in text and "did not cover their full planned sample" in text
+    assert "WARNING: scores are missing" in text and "rules-classic unsafe_auto_approval has 8 of 9" in text
+    assert "decision_correct has" not in text
+    ok = lse.render_report({"rules-classic": fake_summary("rules-classic", **dict(full, unsafe_auto_approval=[0] * 9))})
+    assert "WARNING" not in ok and "did not cover" not in ok
 
+
+def test_the_report_caveats_cover_tool_schema_size_and_free_tier_latency():
+    text = lse.render_report({"rules-classic": fake_summary("rules-classic", decision_correct=[1])})
+    assert "tool-schema size" in text and "likely cause of the difference in tokens" in text
+    assert "Latency on the free tier is not comparable between runs" in text
+
+
+def test_feedback_gaps_name_each_core_evaluator_with_the_wrong_count():
+    full = {k: dict(n=92, mean=1.0, sum=0) for k in lse.CORE_KEYS}
+    assert lse.feedback_gaps(full, 92) == {}
+    assert lse.feedback_gaps(dict(full, unsafe_auto_approval=dict(n=91, mean=0, sum=0)), 92) == {"unsafe_auto_approval": 91}
+    assert lse.feedback_gaps({}, 5) == {k: 0 for k in lse.CORE_KEYS}
+
+
+def test_run_warns_when_a_core_evaluator_scored_fewer_examples_than_ran(monkeypatch, capsys):
+    monkeypatch.setenv("LANGSMITH_API_KEY", "ls-test-key-not-real-1234567890")
+    rows = [dict(run=SimpleNamespace(error=None), evaluation_results=dict(results=[SimpleNamespace(key="decision_correct", score=1.0)]))]
+    client = FakeClient()
+    lse.sync_dataset(client)
+    lse.cmd_run(run_args("rules-classic"), client=client, evaluate_fn=lambda fn, **kw: FakeResults(rows))
+    out = capsys.readouterr().out
+    assert "WARNING: unsafe_auto_approval scored 0 of 1 examples" in out and "WARNING: decision_correct" not in out
+    monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
+
+
+class FakeRuns:
+    """client.runs: query() is an async generator, as the real one is an async paginator. Counts the calls."""
+
+    def __init__(self, by_project):
+        self.by_project, self.calls = by_project, []
+
+    async def query(self, *, project_ids, is_root, selects):
+        self.calls.append((list(project_ids), is_root, list(selects)))
+        for r in self.by_project[project_ids[0]]:
+            yield r
+
+
+def _proj(name, target, day, pid, commit="c1", examples=2):
+    return SimpleNamespace(id=pid, name=name, start_time=datetime(2026, 12, day, tzinfo=timezone.utc),
+                           extra=dict(metadata=dict(target=target, commit=commit, examples=examples)))
+
+
+def _runs(n, errors=0):
+    return [SimpleNamespace(id=f"r{i}", error="boom" if i < errors else None) for i in range(n)]
+
+
+def _client(projects, by_project):
     class C:
+        runs = FakeRuns(by_project)
+
         def list_projects(self, **kw):
             assert kw == dict(reference_dataset_name="invoice-desk-92")
             return iter(projects)
 
-        def list_runs(self, *, project_id, is_root):
-            assert project_id == "p2" and is_root is True
-            return iter([SimpleNamespace(id="r1", error=None), SimpleNamespace(id="r2", error="boom")])
-
         def list_feedback(self, *, run_ids):
-            assert run_ids == ["r1", "r2"]
-            return iter([SimpleNamespace(key="decision_correct", score=1.0), SimpleNamespace(key="decision_correct", score=0.0),
-                         SimpleNamespace(key="note", score=None)])
-    got = lse.collect(C())
+            return iter([SimpleNamespace(key="decision_correct", score=1.0)] * len(run_ids) + [SimpleNamespace(key="note", score=None)])
+    return C()
+
+
+def test_collect_takes_the_latest_experiment_of_each_target_and_its_feedback():
+    projects = [_proj("rules-classic-old", "rules-classic", 1, "p1"), _proj("rules-classic-new", "rules-classic", 5, "p2"),
+                SimpleNamespace(id="p3", name="something-else", extra={}, start_time=None)]
+    c = _client(projects, {"p1": _runs(2), "p2": _runs(2, errors=1)})
+    got = lse.collect(c)
     assert list(got) == ["rules-classic"] and got["rules-classic"]["name"] == "rules-classic-new"
     assert got["rules-classic"]["runs"] == 2 and got["rules-classic"]["errors"] == 1
-    assert got["rules-classic"]["scores"] == {"decision_correct": [1.0, 0.0]}
+    assert got["rules-classic"]["scores"] == {"decision_correct": [1.0, 1.0]} and got["rules-classic"]["skipped"] == []
+    assert all(call[1] is True and call[2] == ["ID", "ERROR"] for call in c.runs.calls)       # root runs only, id and error only
+
+
+def test_collect_uses_the_latest_complete_experiment_at_the_same_commit_and_names_the_incomplete_ones():
+    projects = [_proj("rules-graph-done", "rules-graph", 2, "p1", examples=3), _proj("rules-graph-stopped", "rules-graph", 4, "p2", examples=3),
+                _proj("rules-graph-older-commit", "rules-graph", 1, "p0", commit="c0", examples=3)]
+    got = lse.collect(_client(projects, {"p0": _runs(3), "p1": _runs(3), "p2": _runs(1)}))
+    assert got["rules-graph"]["name"] == "rules-graph-done" and got["rules-graph"]["runs"] == 3
+    assert got["rules-graph"]["skipped"] == ["rules-graph-stopped (1 of 3 examples)"]
+
+
+def test_collect_leaves_a_target_out_when_nothing_at_its_latest_commit_was_complete():
+    projects = [_proj("ai-raw-new", "ai-raw", 4, "p2", commit="c2", examples=20), _proj("ai-raw-old", "ai-raw", 1, "p1", commit="c1", examples=20)]
+    got = lse.collect(_client(projects, {"p1": _runs(20), "p2": _runs(5)}))
+    assert got == {"ai-raw": dict(incomplete=["ai-raw-new (5 of 20 examples)"], skipped=["ai-raw-new (5 of 20 examples)"])}   # the old commit is not mixed in
+
+
+def test_collect_does_not_use_the_deprecated_list_runs():
+    """The old call is gone: a client that has no list_runs at all works."""
+    projects = [_proj("rules-classic-a", "rules-classic", 1, "p1")]
+    c = _client(projects, {"p1": _runs(2)})
+    assert not hasattr(c, "list_runs") and lse.collect(c)["rules-classic"]["runs"] == 2
+
+
+def test_a_missing_examples_count_falls_back_to_92_for_rules_and_the_limit_for_the_rest():
+    assert lse.planned_examples("rules-classic", {}) == 92 and lse.planned_examples("ai-raw", dict(limit=20)) == 20
+    assert lse.planned_examples("ai-raw", {}) is None and lse.planned_examples("rules-graph", dict(examples=7)) == 7
 
 
 def test_the_report_command_writes_the_file(tmp_path, monkeypatch):

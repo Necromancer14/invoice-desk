@@ -62,4 +62,6 @@ p50 / p95 over the examples of each experiment. Latency leaves out the time spen
 - Errored examples (a failed AI call, a rate limit that stopped the run) are left out of every score, never replaced by a fallback. A run that stopped early has fewer scored examples than its limit.
 - The copilot's right answer is our own table (`REVIEWER_DECISION` and `REVIEWER_OVERRIDES` in `evaluation.py`), written down so it can be argued with. Agreement is counted over the invoices it did not defer.
 - The two copilot stacks do not see the same tool descriptions (LangChain builds them from docstrings); see the differences in `docs/plans/langgraph.md`.
+- The copilot stacks differ in tool-schema size (the raw stack sends hand-written declarations, the LangChain stack sends the schemas it builds from the tool functions). That is the likely cause of the difference in tokens between them, and it is not a measurement of how much each one reasons.
+- Latency on the free tier is not comparable between runs: Google's limits and queueing change with the time of day and with what else the key was used for, so two experiments run on different days or minutes can differ for reasons outside the code.
 - An experiment name ending in `-dirty` was run from a working tree with uncommitted changes, so its commit does not fully describe the code.

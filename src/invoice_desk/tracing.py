@@ -8,9 +8,10 @@ The project is LANGSMITH_PROJECT, default "invoice-desk".
 
 Secrets. Every traced value goes through `redact` first (process_inputs and process_outputs on every span, and the same
 function as hide_inputs, hide_outputs and hide_metadata of the one shared Client). It turns objects into their type
-name, bytes into a size, blanks every entry named like a key, and replaces any known secret wherever it appears in a
-string: the request's key, the keys in the environment, and anything shaped like a Google or LangSmith key. So the
-Gemini key in the `llm` dict of a traced call never leaves the process.
+name, bytes into a size, blanks every entry named like a secret ("api_key", "authorization", ... and "key" inside the
+`llm` dict only, because a rule result or a metric also has a "key" that is not secret), and replaces the exact value of
+any known secret wherever it appears in a string: the request's key, the keys in the environment, and anything shaped
+like a Google or LangSmith key. So the Gemini key in the `llm` dict of a traced call never leaves the process.
 """
 from __future__ import annotations
 
@@ -35,6 +36,8 @@ _TRUE = {"1", "true", "yes", "on"}
 # Dict entries whose value is a secret, whatever the value looks like.
 SECRET_NAMES = {"key", "api_key", "apikey", "x-llm-key", "x-goog-api-key", "x-api-key", "authorization", "token", "password",
                 "secret", "google_api_key", "langsmith_api_key", "access_token"}
+# Names that are only a secret inside the llm dict (see _is_secret_entry): elsewhere "key" is a rule key or a metric name.
+CONTEXT_NAMES = {"key"}
 # Environment variables whose values are secrets.
 SECRET_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY", "ANTHROPIC_API_KEY",
               "OPENAI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY")
@@ -109,16 +112,27 @@ def _known_secrets() -> list[str]:
     return sorted(found, key=len, reverse=True)      # longest first, so a key that contains another is replaced whole
 
 
-def _collect(obj: Any, depth: int = 0) -> None:
+def _is_secret_entry(name: Any, parent: Any, siblings: dict) -> bool:
+    """Is the dict entry `name` a secret? A bare "key" is also a rule key ("vendor-iban") and a metric name, so it only
+    counts inside the llm dict: the value of an entry called "llm", or any dict that also has a "provider" entry."""
+    n = str(name).lower()
+    if n not in SECRET_NAMES:
+        return False
+    if n in CONTEXT_NAMES:
+        return str(parent or "").lower() == "llm" or "provider" in siblings
+    return True
+
+
+def _collect(obj: Any, depth: int = 0, parent: Any = None) -> None:
     """Register every value stored under a secret-looking name, before anything is redacted (order must not matter)."""
     if depth > _MAX_DEPTH:
         return
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if str(k).lower() in SECRET_NAMES and isinstance(v, str):
+            if _is_secret_entry(k, parent, obj) and isinstance(v, str):
                 register_secret(v)
             else:
-                _collect(v, depth + 1)
+                _collect(v, depth + 1, k)
     elif isinstance(obj, (list, tuple)):
         for v in obj:
             _collect(v, depth + 1)
@@ -131,7 +145,7 @@ def _clean_text(s: str, secrets: list[str]) -> str:
     return _SHAPES.sub(REDACTED, s)
 
 
-def _walk(obj: Any, secrets: list[str], depth: int) -> Any:
+def _walk(obj: Any, secrets: list[str], depth: int, parent: Any = None) -> Any:
     if depth > _MAX_DEPTH:
         return "<nested too deep>"
     if obj is None or isinstance(obj, (bool, int, float)):
@@ -146,7 +160,7 @@ def _walk(obj: Any, secrets: list[str], depth: int) -> Any:
         out = {}
         for k, v in obj.items():
             name = _clean_text(str(k), secrets)
-            out[name] = REDACTED if (str(k).lower() in SECRET_NAMES and v) else _walk(v, secrets, depth + 1)
+            out[name] = REDACTED if (_is_secret_entry(k, parent, obj) and v) else _walk(v, secrets, depth + 1, k)
         return out
     if isinstance(obj, (list, tuple, set, frozenset)):
         return [_walk(v, secrets, depth + 1) for v in obj]
@@ -176,6 +190,30 @@ def _process_inputs(inputs: dict) -> dict:
 
 def _process_outputs(outputs: Any) -> dict:
     return _hide(outputs if isinstance(outputs, dict) else {"output": outputs})
+
+
+def _count(obj: Any, name: str) -> int:
+    v = obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+    return v if isinstance(v, int) and not isinstance(v, bool) else 0
+
+
+def usage_of(outputs: Any) -> dict | None:
+    """The token counts of a model call's result (an object or dict with tokens_in and tokens_out, possibly wrapped as
+    {"output": ...}) in LangSmith's usage_metadata shape; None when the call reported none."""
+    for obj in (outputs, outputs.get("output") if isinstance(outputs, dict) else None):
+        i, o = _count(obj, "tokens_in"), _count(obj, "tokens_out")
+        if i or o:
+            return dict(input_tokens=i, output_tokens=o, total_tokens=i + o)
+    return None
+
+
+def _process_llm_outputs(outputs: Any) -> dict:
+    """Outputs of a span of run_type "llm": as any span, plus usage_metadata so LangSmith shows tokens (and cost)."""
+    out = _process_outputs(outputs)
+    usage = usage_of(outputs)
+    if usage:
+        out["usage_metadata"] = usage
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ metadata
@@ -236,6 +274,11 @@ def extractor_meta(stack: str) -> Callable[[tuple, dict], dict]:
     return lambda args, kwargs: dict(extractor_stack=stack, model=getattr(args[0], "model", None) or "none")
 
 
+def model_meta(args: tuple, kwargs: dict) -> dict:
+    """meta for a method of a model client (self.model): just the model, no stack."""
+    return dict(model=getattr(args[0], "model", None) or "none")
+
+
 def copilot_meta(stack: str) -> Callable[[tuple, dict], dict]:
     """meta for investigate_*(desk, rid, actor, llm, ...): the copilot stack and the model the request names."""
     def meta(args: tuple, kwargs: dict) -> dict:
@@ -245,11 +288,16 @@ def copilot_meta(stack: str) -> Callable[[tuple, dict], dict]:
 
 
 # ------------------------------------------------------------------------------------------------ the wrapper
-def traced(name: str | None = None, run_type: str = "chain", meta: Callable[[tuple, dict], dict] | None = None):
+def traced(name: str | None = None, run_type: str = "chain", meta: Callable[[tuple, dict], dict] | None = None,
+           provider: str | None = None):
     """Decorator: run the function as a LangSmith span when tracing is on, and plainly when it is off.
 
     meta(args, kwargs) may return extra metadata for this span (for example the model of an extractor). It is merged over
-    the environment's settings, and applies to the spans made inside this one too."""
+    the environment's settings, and applies to the spans made inside this one too.
+
+    run_type="llm" is for a call to a model made by our own code (LangChain's own model spans already report their
+    tokens): the span gets ls_model_name (the model from meta) and ls_provider, and its output gets usage_metadata
+    (input_tokens, output_tokens, total_tokens) from the result's tokens_in and tokens_out, so LangSmith shows tokens."""
     def decorate(fn):
         label = name or fn.__name__
 
@@ -270,13 +318,23 @@ def traced(name: str | None = None, run_type: str = "chain", meta: Callable[[tup
                 except Exception:  # noqa: BLE001 - a label must never break the call
                     extra = {}
             merged = {**base_metadata(), **_overrides.get(), **extra}
+            is_llm = run_type == "llm"
+            if is_llm:
+                shown = {**merged}
+                if merged.get("model") and merged["model"] != "none":
+                    shown["ls_model_name"] = merged["model"]
+                if provider:
+                    shown["ls_provider"] = provider
+            else:
+                shown = merged
             # Built per call, because the metadata is passed to traceable() itself: LangSmith lets a parent's context
             # metadata win over a child's langsmith_extra, but applies the decorator's own metadata last, so a span's
             # own model and stack are the ones that show.
             # enabled=True: our own switch (enabled() above) decided, so a span does not depend on langsmith's own reading of
             # the environment, which it caches for the life of the process.
-            call = ls.traceable(name=label, run_type=run_type, client=client, metadata=merged, tags=tags_for(merged), enabled=True,
-                                process_inputs=_process_inputs, process_outputs=_process_outputs)(fn)
+            call = ls.traceable(name=label, run_type=run_type, client=client, metadata=shown, tags=tags_for(merged), enabled=True,
+                                process_inputs=_process_inputs,
+                                process_outputs=_process_llm_outputs if is_llm else _process_outputs)(fn)
             token = _overrides.set({**_overrides.get(), **extra})
             try:
                 return call(*args, **kwargs)

@@ -193,7 +193,10 @@ def test_parity_with_the_old_flow_on_every_evaluation_invoice():
         state = run_graph(new, b)
         routes[state["route"]] = routes.get(state["route"], 0) + 1
         old_run, new_run = old.get_run(a), new.get_run(b)
-        if old_run["status"] != new_run["status"] or _failed(old, a) != _failed(new, b):
-            differences.append((it["id"], old_run["status"], new_run["status"], _failed(old, a), _failed(new, b)))
+        if (old_run["status"] != new_run["status"] or _failed(old, a) != _failed(new, b)
+                or old_run["extracted"] != new_run["extracted"] or old_run["fields"] != new_run["fields"]):
+            differences.append((it["id"], old_run["status"], new_run["status"], _failed(old, a), _failed(new, b),
+                                {k: (old_run["extracted"].get(k), new_run["extracted"].get(k)) for k in set(old_run["extracted"]) | set(new_run["extracted"])
+                                 if old_run["extracted"].get(k) != new_run["extracted"].get(k)}))
     print("routes:", routes)
     assert not differences, "graph and old flow disagree:\n" + "\n".join(map(str, differences))
