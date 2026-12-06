@@ -1,3 +1,44 @@
+# Release: invoice-desk v4
+
+What changed since v3 (`c99bff1`): 12 commits from the `langgraph` branch. The live demo does not change: the defaults
+are `INVOICE_DESK_ENGINE=classic`, `INVOICE_DESK_EXTRACTOR=raw`, `INVOICE_DESK_COPILOT_STACK=raw` and tracing off. The
+Docker image still installs no extras, so it has no LangGraph, LangChain or LangSmith, and it starts and answers
+`/api/health` with `"engine":"classic"` (checked in a clean virtual environment with the same install). No database
+migration, no API change.
+
+**LangGraph review flow** (plan: `docs/plans/langgraph.md`)
+- `Desk.process` is split into smaller steps with no change in behaviour, then the review flow is rebuilt as a LangGraph
+  graph: state, nodes, routing, and parity tests against the classic engine.
+- `human_review` pauses with `interrupt()`. A SQLite checkpointer keeps the paused run, one thread per invoice, so it
+  survives a restart and resumes when a person decides. Nodes are safe to run twice.
+- `INVOICE_DESK_ENGINE=classic|graph` chooses the engine. The classic engine never imports LangGraph.
+
+**LangChain**
+- A Gemini extractor with structured output, chosen with `INVOICE_DESK_EXTRACTOR=raw|langchain`.
+- The review copilot rebuilt as LangChain tools in a small LangGraph loop, chosen with
+  `INVOICE_DESK_COPILOT_STACK=raw|langchain`. It keeps the same read-only tools, the `run_checks` guard and the audit
+  rows. The subgraph is compiled without the parent's checkpointer (see Findings in the README).
+- The evaluation now scores `iban` and `po_number`. The raw Gemini prompt names them, which fixes fields that were being
+  left empty and written into notes.
+
+**LangSmith**
+- Opt-in tracing (`LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY`), keys redacted, spans labelled with engine,
+  stacks, model and git commit. Nothing is imported or sent when it is off.
+- `tools/langsmith_eval.py`: uploads the 92 samples as a dataset, runs one experiment per target with code evaluators
+  (no model as judge), and writes `docs/plans/langsmith-results.md`.
+- Results on synthetic data are in the README: the frameworks did not change accuracy; they added structure for about
+  18% more tokens in the agent loop.
+
+**README and tests**
+- The README now opens with what the project demonstrates, adds an architecture diagram, results with caveats,
+  findings and run instructions.
+- 632 tests (391 at v3), all passing, none needing a network or a key.
+
+**To publish v4**: merge `langgraph` into `main`, fast-forward `dev`, tag `v4.0`, then check
+`/api/health` on the live demo shows the new build (press Manual Deploy on Render if it does not deploy by itself).
+
+---
+
 # Release: invoice-desk v3
 
 Everything on `dev` that is not yet on `main` (`cc9ad80`, "Merge pull request #1 from Necromancer14/dev"). 21 commits, no

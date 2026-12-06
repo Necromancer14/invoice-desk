@@ -14,6 +14,17 @@ A Saudi e-invoice intake desk. Invoices come in as text, PDF or photo. A built-i
 |---|---|---|
 | ![Dashboard in Arabic](docs/screens/13-dashboard-ar.png) | ![Review queue in Arabic](docs/screens/14-review-ar.png) | ![Rules in Arabic](docs/screens/15-rules-ar.png) |
 
+## What this project demonstrates
+
+- **A real problem.** Saudi e-invoices arrive as text, PDF, photo or UBL XML, in Arabic, English or both. They need checks against ZATCA e-invoicing fields (VAT number shape, 15% VAT, totals, dates, QR code) and against what you know about your vendors.
+- **Rules as code, a model that only reads and explains.** The rules live in SQLite and run as plain code. A language model may read the invoice and may suggest what a reviewer should do, but it never judges dates, amounts or VAT, and it cannot approve or reject anything.
+- **LangGraph orchestration.** The review flow is a graph with a human-in-the-loop `interrupt()`: a run waits in Review, is saved by a SQLite checkpointer, survives a server restart, and resumes when a person decides.
+- **LangChain structured output and a tool-calling copilot behind code guardrails.** The extractor returns a typed schema. The copilot calls read-only tools in a loop, and a guard written in code drops any reason that no failed check supports.
+- **LangSmith tracing and experiments.** Tracing is opt-in, with keys redacted. A dataset of the 92 samples and code evaluators (no model as judge) compare the hand-built stack with the LangChain and LangGraph one.
+- **An evaluation set with zero unsafe approvals.** 92 synthetic invoices with an answer key. No run, built-in or AI, approved an invoice it should not have. The data is synthetic, so this is a regression check, not a claim about real invoices.
+
+The live demo uses the classic engine and the hand-built stack. The LangGraph, LangChain and LangSmith parts are opt-in (see [Run it](#run-it)), so nothing in them is needed to start the app.
+
 ## What it does
 
 - **Reads invoices** in English, Arabic or both, from text, PDFs, images and UBL 2.1 XML (read directly, no AI). Two kinds of reader: a free built-in rule-based reader that needs nothing, and an AI model of your choice: **Google Gemini (free key)**, **Groq (free)**, **OpenRouter (free models)**, **Ollama (runs on your own computer)**, Anthropic Claude or OpenAI. All of them go through one extractor interface, with a guard against instructions hidden in the document.
@@ -54,7 +65,85 @@ uvicorn invoice_desk.api:app --port 8000
 # open http://localhost:8000 and pick a role
 ```
 
-Docker: `docker compose up --build`, then open http://localhost:7860.
+Docker: `docker compose up --build`, then open http://localhost:7860. The image installs no extras, so it has no LangGraph, LangChain or LangSmith and runs the classic engine.
+
+### Switching to the LangGraph, LangChain and LangSmith parts (optional)
+
+Everything below is off by default: `INVOICE_DESK_ENGINE=classic`, `INVOICE_DESK_EXTRACTOR=raw`, `INVOICE_DESK_COPILOT_STACK=raw`, tracing off. Install the extras first:
+
+```powershell
+py -m pip install -e ".[graph,langchain]"
+```
+
+```bash
+pip install -e ".[graph,langchain]"
+```
+
+**Engine.** `graph` runs the review flow as a LangGraph graph with pause and resume. Paused runs are kept in a SQLite file, so use a file database to see a restart survive. `/api/health` shows the engine.
+
+```powershell
+$env:INVOICE_DESK_ENGINE = "graph"
+$env:INVOICE_DESK_DB = "data/engine-demo.sqlite"
+py -m uvicorn invoice_desk.api:app --port 8000
+```
+
+```bash
+export INVOICE_DESK_ENGINE=graph
+export INVOICE_DESK_DB=data/engine-demo.sqlite
+python -m uvicorn invoice_desk.api:app --port 8000
+```
+
+**Extractor and copilot stack.** Both apply in AI mode and need a Gemini key entered in Settings. They work under either engine.
+
+```powershell
+$env:INVOICE_DESK_EXTRACTOR = "langchain"       # raw (default) or langchain
+$env:INVOICE_DESK_COPILOT_STACK = "langchain"   # raw (default) or langchain
+```
+
+```bash
+export INVOICE_DESK_EXTRACTOR=langchain
+export INVOICE_DESK_COPILOT_STACK=langchain
+```
+
+**Go back to the default.**
+
+```powershell
+Remove-Item Env:INVOICE_DESK_ENGINE, Env:INVOICE_DESK_DB, Env:INVOICE_DESK_EXTRACTOR, Env:INVOICE_DESK_COPILOT_STACK
+```
+
+```bash
+unset INVOICE_DESK_ENGINE INVOICE_DESK_DB INVOICE_DESK_EXTRACTOR INVOICE_DESK_COPILOT_STACK
+```
+
+**LangSmith evaluation.** Tracing is on only when both `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set. The `rules-*` targets need no Gemini key; the `ai-*` and `copilot-*` targets also need `GEMINI_API_KEY` and use your free-tier quota. `--plan` prints what would run and makes no call.
+
+```powershell
+$env:LANGSMITH_API_KEY = "<your LangSmith key>"
+$env:GEMINI_API_KEY = "<your Gemini key>"
+py tools/langsmith_eval.py dataset
+py tools/langsmith_eval.py run rules-classic
+py tools/langsmith_eval.py run rules-graph
+py tools/langsmith_eval.py run ai-raw --limit 20 --rpm 4
+py tools/langsmith_eval.py run ai-langchain --limit 20 --rpm 4
+py tools/langsmith_eval.py run copilot-raw --limit 10 --rpm 4
+py tools/langsmith_eval.py run copilot-langchain --limit 10 --rpm 4
+py tools/langsmith_eval.py report
+```
+
+```bash
+export LANGSMITH_API_KEY="<your LangSmith key>"
+export GEMINI_API_KEY="<your Gemini key>"
+python tools/langsmith_eval.py dataset
+python tools/langsmith_eval.py run rules-classic
+python tools/langsmith_eval.py run rules-graph
+python tools/langsmith_eval.py run ai-raw --limit 20 --rpm 4
+python tools/langsmith_eval.py run ai-langchain --limit 20 --rpm 4
+python tools/langsmith_eval.py run copilot-raw --limit 10 --rpm 4
+python tools/langsmith_eval.py run copilot-langchain --limit 10 --rpm 4
+python tools/langsmith_eval.py report
+```
+
+`report` writes `docs/plans/langsmith-results.md`. More detail is in `docs/plans/langgraph.md` and `docs/plans/langsmith.md`.
 
 Portal development: `cd web && npm install && npm run dev` (proxies `/api` to port 8000). Rebuild with `npm run build`.
 
@@ -194,11 +283,96 @@ flowchart LR
 - `api.py`: FastAPI, roles, rate limit, upload validation (type, 5 MB, 20 files). OpenAPI docs at `/docs`.
 - `web/`: the portal. `tools/generate_data.py` builds the sample set; `tools/e2e.py` is a browser walk-through that also produces the screenshots.
 
+## Architecture: the LangGraph, LangChain and LangSmith version
+
+This is the opt-in path (`INVOICE_DESK_ENGINE=graph`). The rule engine is the same code in both engines; the graph decides the order and the pause. The copilot suggests and never decides.
+
+```mermaid
+flowchart TB
+  U["Upload or sample"] --> IN["Intake"]
+  IN --> EX["Extract fields<br/>built-in reader, or Gemini via LangChain structured output"]
+  EX --> RC["Rule checks<br/>plain code, rules read from SQLite"]
+  RC --> RT{"Routing"}
+  RT -->|"all checks pass"| AP["Approved"]
+  RT -->|"reject-severity failure"| RJ["Rejected"]
+  RT -->|"review-severity failure"| CP
+
+  subgraph COP["Copilot subgraph (LangGraph loop)"]
+    CP["Model chooses read-only tools"] --> TL["Tools: vendor, history, PO, re-read, run_checks"]
+    TL --> CP
+    CP --> GD["Guard in code<br/>drops reasons no failed check supports"]
+  end
+
+  GD --> HR["Human review<br/>interrupt() pauses the run"]
+  HR -->|"person approves, edits or rejects"| RS["Resume"]
+  RS --> FN["Final decision and audit log"]
+  AP --> FN
+  RJ --> FN
+
+  CK[("SQLite checkpointer<br/>one thread per invoice")]
+  HR <-.-> CK
+  LS(["LangSmith tracing<br/>opt-in, keys redacted"])
+  LS -.-> EX
+  LS -.-> RC
+  LS -.-> COP
+```
+
+If an invoice fails no check, the copilot never runs. If you stop the server while a run waits in Review, the checkpointer keeps it, and approving it after a restart resumes from the saved state.
+
+## Results
+
+Source: `docs/plans/langsmith-results.md`, written by `py tools/langsmith_eval.py report` on 2026-12-06 from LangSmith experiments on the dataset `invoice-desk-92`. Run on Gemini 3.1 Flash Lite, free tier.
+
+**Reading and deciding**
+
+| Target | Decision accuracy | Field accuracy | iban and po_number filled | Unsafe approvals | False rejections |
+|---|---|---|---|---|---|
+| rules-classic (92 samples) | 85.9% | 85.3% | 100.0% | 0 of 91 | 0 of 93 |
+| rules-graph (92 samples) | 85.9% | 85.3% | 100.0% | 0 of 92 | 0 of 92 |
+| ai-raw (20 samples) | 100.0% | 99.6% | 100.0% | 0 of 20 | 0 of 20 |
+| ai-langchain (19 scored of 20) | 100.0% | 99.6% | 100.0% | 0 of 19 | 0 of 19 |
+
+For `rules-classic`, the experiment is missing one score for unsafe approvals and has one extra for false rejections (91 and 93 of 92). The same code on the graph engine scored all 92 with 0 of 92, so this is a gap in the experiment's records, not a finding about the rules. One `ai-langchain` call failed and is left out of every figure, not replaced by a fallback.
+
+**Copilot** (invoices the built-in reader sends to review)
+
+| Target | Agreement with the reviewer decision (answered) | Deferred | Unsafe approve suggestions |
+|---|---|---|---|
+| copilot-raw | 90.0% (n=10) | 0 of 10 | 0 of 10 |
+| copilot-langchain | 90.0% (n=10) | 0 of 10 | 0 of 10 |
+
+**Tokens and latency** (p50 / p95 per example)
+
+| Target | Tokens (in + out) | Latency (seconds) |
+|---|---|---|
+| rules-classic | n/a | 0.02 / 0.16 |
+| rules-graph | n/a | 0.06 / 0.23 |
+| ai-raw | 1418 / 2032 | 2.37 / 3.45 |
+| ai-langchain | 1323 / 1964 | 4.05 / 15.81 |
+| copilot-raw | 12186 / 20346 | 9.35 / 37.80 |
+| copilot-langchain | 14427 / 26272 | 6.19 / 11.20 |
+
+**Caveats, in plain words**
+- The data is synthetic, 92 made-up invoices from one generator, and the answer key was written by the people who wrote the rules. It shows the pipeline does what it was designed to do, not how it would do on real invoices.
+- The AI samples are small (20 invoices for extraction, 10 for the copilot). One invoice moves a percentage by 5 to 10 points, so read the AI rows as a first look, not a ranking.
+- Free-tier latency is not comparable between runs. Google's limits and queueing change with the time of day, and retries after a rate limit stay in the numbers. p95 over so few values is close to the slowest case seen.
+- The copilot's right answer is our own table (`docs/plans/reviewer-decisions.md`). Token counts for the two copilot stacks differ partly because each sends its own tool descriptions.
+
+**Conclusion.** The frameworks did not change accuracy. They added structure (a checkpointed human in the loop, typed tools, schema-enforced extraction, tracing and repeatable experiments) for about 18% more tokens in the agent loop (14427 against 12186 at p50).
+
+## Findings
+
+**IBAN and PO fields lost in notes.** The hand-built Gemini prompt listed the keys to return, and the list stopped before `iban`, `po_number` and `invoice_type`, so the model wrote them into its notes. The evaluation did not notice because it only scored 12 other fields. The prompt now names all of them, the evaluation scores both fields, and a value found alone in the notes is moved to its field with a note saying so.
+
+**A subgraph inherits the checkpointer.** The copilot subgraph, called inside the review graph, picked up the parent's checkpointer and saved its own conversation under the parent's thread. After a crash it resumed in the middle, with the guard's working memory (held outside the state) wiped, so a re-read no longer required `run_checks`. It is now compiled with `checkpointer=False`, and a crash restarts the investigation from the beginning. A test kills the process mid-call to check this.
+
+**Over-redaction skewed the evaluation.** The first tracing redaction blanked every entry named `key` to keep API keys out of traces, which also hid rule keys and metric names, so some scores went missing. Redaction now treats a bare `key` as secret only inside the request's `llm` dict, and the key is still replaced wherever it appears inside a string. The report now warns when an experiment has fewer or more scores than examples.
+
 ## Tests
 
 ```bash
 pip install -e ".[dev,mcp]"
-pytest -q          # 304 tests: rules and their edge cases, run sources and the demo start, vendor matching and IBANs, expression safety, pipeline, review and the review queue, versioning, API roles and input validation, provider adapters and 429/503 retries (fake servers), evaluation and the AI sample
+pytest -q          # 632 tests (with the graph and langchain extras installed): rules and their edge cases, the graph engine and its pause and resume, the LangChain extractor and copilot against fakes, tracing and the LangSmith tools against fakes, run sources and the demo start, vendor matching and IBANs, expression safety, pipeline, review and the review queue, versioning, API roles and input validation, provider adapters and 429/503 retries (fake servers), evaluation and the AI sample rules and their edge cases, run sources and the demo start, vendor matching and IBANs, expression safety, pipeline, review and the review queue, versioning, API roles and input validation, provider adapters and 429/503 retries (fake servers), evaluation and the AI sample
 python tools/e2e.py         # with the server running: drives the portal in Chromium and saves the screenshots
 python tools/ui_check.py    # with a fresh server: behaviour checks (directions, badge, waking screen, error messages, uploads)
 python tools/a11y_check.py  # with a fresh server and `npm ci` in web/: axe-core on every page in English/Arabic, light/dark, plus keyboard checks
