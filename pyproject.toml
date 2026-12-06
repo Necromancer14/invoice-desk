@@ -10,7 +10,7 @@ dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9", "p
 claude = ["anthropic>=0.40"]
 mcp = ["mcp>=1.0"]
 graph = ["langgraph>=1.2,<2", "langgraph-checkpoint-sqlite>=3"]
-langchain = ["langchain-core>=1.8,<2", "langchain-google-genai>=4,<5"]
+langchain = ["langchain-core>=1.8,<2", "langchain-google-genai>=4,<5", "langsmith>=0.16,<1"]
 dev = ["pytest>=8", "anthropic>=0.40", "qrcode[pil]", "reportlab", "playwright"]
 
 [build-system]

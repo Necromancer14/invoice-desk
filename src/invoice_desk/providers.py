@@ -14,6 +14,7 @@ import httpx
 
 from .extractors import (IMAGE_TYPES, JSON_PROMPT, ClaudeExtractor, Extraction, NeedsVision, _overall, normalise,
                          parse_json_loose, pdf_text)
+from .tracing import extractor_meta, traced
 
 PROVIDERS: dict[str, dict] = {
     # Google retires model names for new keys without much notice, so the default is only a starting point:
@@ -147,6 +148,7 @@ class GeminiExtractor:
         self.key, self.model, self.retry = api_key, model, retry
         self.http = httpx.Client(timeout=90, transport=transport)
 
+    @traced("extract_invoice", meta=extractor_meta("raw"))
     def extract(self, blob: bytes, content_type: str, filename: str = "") -> Extraction:
         t0 = time.time()
         if content_type in IMAGE_TYPES or content_type == "application/pdf":
@@ -264,6 +266,7 @@ class OpenAICompatExtractor:
     def _img(b: bytes, ct: str) -> dict:
         return {"type": "image_url", "image_url": {"url": f"data:{ct};base64,{base64.b64encode(b).decode()}"}}
 
+    @traced("extract_invoice", meta=extractor_meta("raw"))
     def extract(self, blob: bytes, content_type: str, filename: str = "") -> Extraction:
         t0 = time.time()
         content = self._user_content(blob, content_type)

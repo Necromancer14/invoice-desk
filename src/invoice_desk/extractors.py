@@ -18,6 +18,7 @@ from typing import Protocol
 
 from .schema import INVOICE_SCHEMA, REQUIRED, SCALARS, empty_fields
 from .textnorm import normalize, parse_date, to_number
+from .tracing import extractor_meta, traced
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 
@@ -120,6 +121,7 @@ def pdf_text(blob: bytes) -> str:
 class RuleBasedExtractor:
     name = "rule-based"
 
+    @traced("extract_invoice", meta=extractor_meta("rule-based"))
     def extract(self, blob: bytes, content_type: str, filename: str = "") -> Extraction:
         t0 = time.time()
         if content_type in IMAGE_TYPES:
@@ -319,6 +321,7 @@ class ClaudeExtractor:
             block = {"type": "text", "text": "<invoice>\n" + blob.decode("utf-8", "replace") + "\n</invoice>"}
         return [block, {"type": "text", "text": "Extract this invoice by calling record_invoice."}]
 
+    @traced("extract_invoice", meta=extractor_meta("raw"))
     def extract(self, blob: bytes, content_type: str, filename: str = "") -> Extraction:
         t0 = time.time()
         resp = self.client.messages.create(

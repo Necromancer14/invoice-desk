@@ -331,9 +331,45 @@ Stored AI evaluation results from before the change keep 12 scored fields per sa
 - **`add_messages`**: the reducer for a list of messages. A node returns only its new messages and `add_messages` appends them; a message with an id that is already there replaces the old one instead of being added twice. Here `messages: Annotated[list[AnyMessage], add_messages]` in `CopilotState`. The review graph's `trace` uses `operator.add`, which can only append.
 - **Why secrets never go in state**: the state is what a checkpointer writes to disk after every step, together with the config's metadata, and it is what `get_state`, streaming and tracing tools show. Anything in it is stored, copied and displayed. A key in the state would be in the checkpoint file in plain text, long after the request that brought it. So the key stays where nothing is saved: the chat model object (a `SecretStr`) and the `reread` extractor, both built per request inside closures (`build_graph`, `make_tools`, `build_copilot_graph`). The state holds messages and counters only. `test_the_key_never_reaches_the_copilots_checkpoints` and `test_the_key_never_reaches_the_review_graphs_checkpoint_file` read the checkpoint files as bytes to check it. The same reasoning is why the copilot's working memory is in the closure too, and why that subgraph is not resumed from a checkpoint (see [Findings](#findings)).
 
+## Phase 3: LangSmith tracing and evaluation
+
+The plan is in [langsmith.md](langsmith.md). In short: tracing is off unless you set `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY`; `tools/langsmith_eval.py` uploads the 92 samples as a dataset, runs one experiment per target with code evaluators, and writes `docs/plans/langsmith-results.md` (it does not exist until you run the report) from the latest ones. The core app and the classic engine never import `langsmith` (`src/invoice_desk/tracing.py` imports it only when tracing is on). Every call to LangSmith and to Gemini is made by you, by hand.
+
+What is traced: the root `process_invoice` (`Desk.run_engine`), then `extract_invoice` (each extractor, raw or LangChain, with its model and stack), `run_rules`, `decide` (classic) and `route_for` (graph), and `copilot_investigate` (the hand-built loop or the LangChain subgraph, with its stack). LangGraph and LangChain add their own runs under these. Every span is labelled with `engine`, `extractor_stack`, `copilot_stack`, `model` and `git_commit`, and tagged the same way.
+
+Things learned while building it:
+
+- **A key in a trace.** Every traced input and output goes through `tracing.redact` (`process_inputs`, `process_outputs`, and the client's `hide_inputs`, `hide_outputs` and `hide_metadata`). The request's `llm` dict is the case that matters: its `key` entry is blanked, and the key is also replaced wherever it appears inside a string. Objects (a desk, an extractor, a chat model) are sent as their type name only. If `process_inputs` itself fails, LangSmith drops the inputs rather than sending them raw.
+- **Parent metadata wins.** LangSmith merges a parent's metadata over a child's `langsmith_extra`, so the extractor span showed the root's model. The span's own metadata is now given to `traceable()` itself, which is applied last.
+- **LangSmith caches the environment.** It reads `LANGSMITH_TRACING` once and remembers it for the life of the process. Our spans pass `enabled=True` (our own switch decided already), and the evaluation tool calls `tracing.refresh()` after turning tracing on.
+- **Pacing and latency.** The `--rpm` wait is measured and left out of `latency_ms`; retry back-off inside the providers stays in, so latency on the free tier is still partly the tier.
+
+### Hands-on: LangSmith
+
+```powershell
+py -m pip install -e ".[graph,langchain]"
+$env:LANGSMITH_API_KEY = "<your LangSmith key>"
+py tools/langsmith_eval.py dataset
+py tools/langsmith_eval.py run rules-classic
+py tools/langsmith_eval.py report
+```
+
+See the report at the end of the work for the full list, including the Gemini targets.
+
+## Glossary: LangSmith
+
+- **Trace and run tree**: a trace is the record of one top-level operation, and it is a tree. Each node is a run (LangSmith's word for one step: a function call, a model call, a tool call) with its inputs, outputs, start and end time, and error if any. Children are the steps made inside a step. Here one uploaded invoice is one trace: `process_invoice` at the root, with `extract_invoice`, `run_rules` and `decide` (or the graph's nodes and `route_for`) below it. The raw and LangChain stacks give trees with the same span names, so they can be put side by side.
+- **Project**: a folder of traces. Everything the app traces goes to the project named by `LANGSMITH_PROJECT` (default `invoice-desk`). Every experiment gets a project of its own, so experiment traces never mix with the app's.
+- **`@traceable`**: the decorator from `langsmith` that turns a function into a run: it records the arguments, the return value, the time and any exception, and nests under whatever traced function called it. Here `tracing.traced` wraps it so that nothing is imported and nothing is sent unless tracing is on, and so that every span gets the redaction and the labels.
+- **Metadata and tags**: key-value labels (metadata) and short strings (tags) on a run, used to filter and group. Here `engine`, `extractor_stack`, `copilot_stack`, `model` and `git_commit` as metadata, and the first four again as tags like `engine:graph`. In LangSmith you can filter the project by `extractor_stack:langchain` or group by `git_commit`.
+- **Dataset and example**: a dataset is a named list of examples, and an example is one input with the output you expect for it. Here the dataset `invoice-desk-92` has one example per sample: the inputs are the file name and format, and the reference outputs are the expected status, the expected fields (with `iban` and `po_number`) and the right copilot decision. An example's id is derived from its sample id, so uploading again finds the same examples instead of making new ones.
+- **Evaluator**: a function that scores one run against its example and returns a named score. Here the ten in `tools/langsmith_eval.py`, such as `decision_correct` and `unsafe_auto_approval`. One that does not apply to a run returns nothing, so it does not count as a zero.
+- **Experiment**: one pass of one system over a dataset, with its scores. LangSmith stores it as a project linked to the dataset, with one run per example and the evaluators' feedback attached to each run. Here `run <target>` makes one, named `<target>-<commit>`, so you can tell which code produced it. Re-running makes a new experiment; it never overwrites an old one.
+- **Comparison view**: the LangSmith page that lays two or more experiments of the same dataset next to each other, example by example, with the scores side by side and the differences marked. Here it is how you compare `ai-raw` with `ai-langchain` on the same 20 invoices, or `copilot-raw` with `copilot-langchain`: open the dataset, select the experiments and choose Compare. The report command writes the same comparison as a table.
+- **Why code evaluators beat an LLM judge when answers are exact**: an LLM judge is a model asked "is this answer good?". It is the right tool when there is no single correct answer, such as the tone of a summary. Here the answer key says exactly what the status is, what every field holds, and what a careful reviewer should decide, so a comparison in code is complete, free, instant and gives the same score every time. A judge would add cost and rate-limit use on the free tier, a second source of error (the judge can be wrong, and can change between runs or model versions), and a score nobody can reproduce by hand. It would also be a model grading a model with the answer key already in our hands. Code can also say precisely what went wrong ("missed: iban"), and it counts the worst misses (an unsafe approval) as plain integers. The one thing it cannot score is whether the copilot's English and Arabic sentences read well; nothing here claims to.
+
 ## Next steps (not done yet)
 
-- Compare the two extractors on the sample set (accuracy, tokens, latency) and write down what was found.
-- Compare the two copilot stacks the same way (agreement with the answer key's reviewer decisions, tool calls, tokens, latency), for example by giving `evaluate_copilot_ai` the stack switch.
+- Run the six experiments by hand and read the report (`docs/plans/langsmith-results.md`). The tooling to compare the extractors and the copilot stacks on the sample set (accuracy, tokens, latency) is built; the findings are not written yet.
 - Move the copilot's working memory (steps, re-read fields, owed `run_checks`, tool count) from the closure into `CopilotState`, so the subgraph could be checkpointed and resumed safely. The key would still stay in the closure.
 - The AI copilot in the graph runs before the pause, so resume does not need the key. If a later step needs the model after a resume, the key must come with the resume request, never from the state.

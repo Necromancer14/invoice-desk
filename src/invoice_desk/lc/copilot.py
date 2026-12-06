@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ..agent import MAX_REWRITES, SOURCE_NAMES, STEP_LIMIT, Investigation, _start, guard_proposal, step_limit_hold, system_prompt
 from ..desk import Desk, DeskError
 from ..providers import GEMINI_MODEL_NOT_FOUND, PROVIDERS
+from ..tracing import copilot_meta, traced
 from .extract import _code
 
 MAX_TURNS = STEP_LIMIT + 4                  # model calls per investigation, as in the raw loop
@@ -300,6 +301,7 @@ def _readable(exc: Exception, key: str) -> str:
     return head + (f" ({hint})" if hint else "") + (f": {msg[:160]}" if msg else "")
 
 
+@traced("copilot_investigate", meta=copilot_meta("langchain"))
 def investigate_langchain(desk: Desk, rid: int, actor: str, llm: dict | None, model=None, extractor=None,
                           checkpointer=None) -> dict:
     """Investigate run rid with the LangChain copilot and save its proposal. model: a ready chat model (tests pass a

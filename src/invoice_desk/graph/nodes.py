@@ -15,6 +15,7 @@ import time
 from ..agent import copilot_stack, investigate
 from ..desk import Desk, DeskError, review_edits
 from ..rules import run_rules
+from ..tracing import traced
 from .state import ReviewState
 
 ROUTES = ("auto_approve", "auto_reject", "copilot", "human_review")
@@ -27,6 +28,7 @@ def _step(name: str, detail: str, ok: bool = True, desk: Desk | None = None) -> 
     return dict(step=name, ms=0, ok=ok, detail=detail, at=at)
 
 
+@traced("route_for", run_type="tool")
 def route_for(results: list[dict], types: dict[str, str], auto_approve: bool = True) -> str:
     """Pick the next node from the rule results. Pure: no database, no clock.
 

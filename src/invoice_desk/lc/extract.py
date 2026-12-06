@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..extractors import IMAGE_TYPES, SYSTEM_PROMPT, Extraction, _overall, normalise
 from ..providers import GEMINI_MODEL_NOT_FOUND, PROVIDERS, ProviderError, _pdf_pages_png
+from ..tracing import extractor_meta, traced
 
 # The same instructions and the same guard against instructions hidden in the document as the current Gemini
 # extractor (both come from SYSTEM_PROMPT). Only the sentence about how to answer changes: the structure is
@@ -145,6 +146,7 @@ class LangChainGeminiExtractor:
         head = f"Gemini returned {code}" if code else "Gemini could not be reached or did not answer"
         return ProviderError(head + (f" ({hint})" if hint else "") + (f": {msg[:160]}" if msg else ""))
 
+    @traced("extract_invoice", meta=extractor_meta("langchain"))
     def extract(self, blob: bytes, content_type: str, filename: str = "") -> Extraction:
         t0 = time.time()
         content = _document_parts(blob, content_type) + [{"type": "text", "text": "Extract this invoice into the requested structure."}]

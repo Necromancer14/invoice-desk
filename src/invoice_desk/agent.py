@@ -25,6 +25,7 @@ from .extractors import RuleBasedExtractor, pdf_text
 from .providers import ProviderError, build_extractor, build_tool_chat
 from .schema import FIELDS, SCALARS
 from .textnorm import to_number
+from .tracing import copilot_meta, traced
 
 STEP_LIMIT = 10                     # tool calls per investigation, propose() and the guard's own notes not counted
 RECOMMENDATIONS = ("approve", "reject", "hold")
@@ -714,6 +715,7 @@ def step_limit_hold(inv: Investigation, model: str | None) -> dict:
                       finished=False, model=model)
 
 
+@traced("copilot_investigate", meta=copilot_meta("raw"))
 def investigate_gemini(desk: Desk, rid: int, actor: str, llm: dict | None, chat=None, extractor=None) -> dict:
     """Gemini picks the tools. chat: a GeminiToolChat (tests pass one built on a fake transport)."""
     chat = chat or build_tool_chat(llm or {})

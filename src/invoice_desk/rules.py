@@ -18,6 +18,7 @@ from typing import Callable
 from . import qr
 from .schema import FIELDS, NUMERIC, SCALARS, missing
 from .textnorm import parse_date, to_number, vat_key
+from .tracing import traced
 
 SEVERITIES = ("reject", "review", "info")
 
@@ -484,6 +485,7 @@ def validate_rule(rule: dict) -> None:
         validate_expression(p.get("expr", ""))
 
 
+@traced("run_rules", run_type="tool")
 def run_rules(rules: list[dict], fields: dict, ctx: Ctx) -> list[dict]:
     out = []
     for r in rules:
@@ -501,6 +503,7 @@ def run_rules(rules: list[dict], fields: dict, ctx: Ctx) -> list[dict]:
     return out
 
 
+@traced("decide", run_type="tool")
 def decide(results: list[dict]) -> str:
     failed = [x for x in results if x["status"] == "fail"]
     if any(x["severity"] == "reject" for x in failed):

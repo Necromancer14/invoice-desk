@@ -21,6 +21,7 @@ from .providers import ProviderError, build_extractor
 from .rules import RULE_TYPES, Ctx, decide, run_rules, validate_rule
 from .schema import FIELDS, NUMERIC, SCALARS, empty_fields
 from .textnorm import number_key, parse_date, to_number, vat_key
+from .tracing import model_of, traced
 from . import ubl
 from .ubl import UblExtractor, XmlError, check_safe, looks_like_xml
 from .vendors import VendorBook, clean_po, clean_vendor, name_key, po_match, read_csv
@@ -529,6 +530,8 @@ class Desk:
         from .graph.build import build_graph
         return build_graph(self, self._cp(), llm)
 
+    @traced("process_invoice", meta=lambda args, kwargs: dict(
+        engine=args[0].engine, model=model_of(kwargs.get("llm") if "llm" in kwargs else (args[2] if len(args) > 2 else None))))
     def run_engine(self, rid: int, llm: dict | None = None) -> None:
         """Process a stored invoice with the configured engine. A graph run may end paused at human_review."""
         if self.engine != "graph":

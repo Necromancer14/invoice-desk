@@ -8,7 +8,7 @@ These apply to every task in this repo.
 
 **Working style**
 - Work autonomously inside this repo. Do not ask for confirmation to edit files, run tests or commit. Stop and ask only when blocked by something only the owner can provide: an API key, or a business decision with real tradeoffs.
-- Use the built-in Read, Grep, Glob, Edit and Write tools to read, search and change files. Never use cat, grep, sed, head, tail, heredocs or Python scripts for that. Use Bash only for running things (git, pytest, pip, npm, py), one simple command per call, with no chaining with `&&`, `;` or `|`.
+- Use the built-in Read, Grep, Glob, Edit and Write tools to read, search and change files. Never use cat, grep, sed, head, tail, heredocs or Python scripts for that, and never use `py -c` or `python -c` one-liners to inspect files (use Read or Grep, even for JSON). Use Bash only for running things (git, pytest, pip, npm, py), one simple command per call, with no chaining with `&&`, `;` or `|`.
 - Plan first: write the plan to `docs/plans/<feature>.md`, then implement it without waiting for approval.
 
 **Git**
