@@ -6,19 +6,21 @@ Written by `py tools/langsmith_eval.py report` on 2026-12-06 from the latest exp
 
 | Target | Experiment | Commit | Examples | Errored |
 |---|---|---|---|---|
-| rules-classic | rules-classic-8a8ce35-be40d5a3 | 8a8ce35 | 92 | 0 |
-| rules-graph | rules-graph-8a8ce35-139cc19f | 8a8ce35 | 92 | 0 |
+| rules-classic | rules-classic-a209037-ee797dc3 | a209037 | 92 | 0 |
+| rules-graph | rules-graph-a209037-677e833c | a209037 | 92 | 0 |
 | ai-raw | ai-raw-8a8ce35-9d790f52 | 8a8ce35 | 20 | 0 |
 | ai-langchain | ai-langchain-8a8ce35-b63591dc | 8a8ce35 | 20 | 1 |
 | copilot-raw | copilot-raw-8a8ce35-3b05db08 | 8a8ce35 | 10 | 0 |
 | copilot-langchain | copilot-langchain-8a8ce35-c06bdc66 | 8a8ce35 | 10 | 0 |
 
+WARNING: scores are missing. Every example should have a score for each of these, so figures for them cover fewer examples than ran and are not comparable between targets: rules-classic unsafe_auto_approval has 91 of 92; rules-classic false_rejection has 93 of 92. Run the experiment again.
+
 ## Reading and deciding
 
 | Target | Decision accuracy | Field accuracy | iban and po_number filled | Unsafe approvals | False rejections |
 |---|---|---|---|---|---|
-| rules-classic | 85.9% | 85.5% | 100.0% | 0 of 91 | 0 of 92 |
-| rules-graph | 85.9% | 84.5% | 100.0% | 0 of 92 | 0 of 92 |
+| rules-classic | 85.9% | 85.3% | 100.0% | 0 of 91 | 0 of 93 |
+| rules-graph | 85.9% | 85.3% | 100.0% | 0 of 92 | 0 of 92 |
 | ai-raw | 100.0% | 99.6% | 100.0% | 0 of 20 | 0 of 20 |
 | ai-langchain | 100.0% | 99.6% | 100.0% | 0 of 19 | 0 of 19 |
 
@@ -35,8 +37,8 @@ p50 / p95 over the examples of each experiment. Latency leaves out the time spen
 
 | Target | Tokens (in + out) p50 / p95 | Latency p50 / p95 (seconds) |
 |---|---|---|
-| rules-classic | n/a | 0.03 / 0.17 |
-| rules-graph | n/a | 0.10 / 0.30 |
+| rules-classic | n/a | 0.02 / 0.16 |
+| rules-graph | n/a | 0.06 / 0.23 |
 | ai-raw | 1418 / 2032 | 2.37 / 3.45 |
 | ai-langchain | 1323 / 1964 | 4.05 / 15.81 |
 | copilot-raw | 12186 / 20346 | 9.35 / 37.80 |
