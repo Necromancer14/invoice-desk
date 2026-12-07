@@ -173,7 +173,7 @@ What is checked, with the default rules:
 - **VAT amounts**: VAT equals 15% (configurable, with a small rounding tolerance) of the standard-rated amount. Lines marked zero-rated (Z), exempt (E) or out of scope (O) carry no VAT. Subtotal plus VAT must equal the total.
 - **Currency and numbers**: SAR is the expected currency and is assumed when none is printed (with a note). Arabic-Indic digits and the Arabic decimal and thousands separators are read before any check.
 - **Dates**: Gregorian or Hijri. Hijri dates (1420 to 1500 AH) are converted to Gregorian with the Umm al-Qura calendar, from a table generated offline out of the ICU data in Node (`tools/build_hijri_table.mjs`). Future-dated invoices go to review.
-- **QR code**: the base64 TLV payload (seller name, VAT number, time stamp, total, VAT amount) is read from the printed text, from UBL XML, or from the QR image in a PDF or picture, and compared with the invoice, including the time stamp's date in Saudi time. A mismatch goes to review; no QR code at all is a warning only (the rule can be limited to simplified tax invoices).
+- **QR code**: the base64 TLV payload (seller name, VAT number, time stamp, total, VAT amount) is read from the printed text, from UBL XML, or from the QR image in a PDF or picture, and compared with the invoice, including the time stamp's date in Saudi time. Its structure is checked first: tags 1 to 5, each once, in order, nothing left over, so a missing total or VAT amount tag fails the check. A code whose lengths count letters instead of bytes (an Arabic letter takes 2 bytes) is named as such, with the tag and the two lengths, and the values read that way are shown on the review screen as read from a wrongly built code. A mismatch goes to review; no QR code at all is a warning only (the rule can be limited to simplified tax invoices).
 - **UBL 2.1 XML**: uploaded XML invoices are read directly into the same fields and checked by the same rules. XML with any DOCTYPE or ENTITY declaration is refused, so external entities cannot be used. Reviewers see an XML invoice laid out as an invoice (seller and buyer, lines, totals, IBAN, PO and QR code, in English or Arabic); the source XML is one click away for technical users.
 
 What is not checked: cryptographic signatures, the certificate, the invoice hash chain (PIH), the cryptographic stamp and the later QR tags (6 to 9), invoice counters, and the full UBL schema and business rules. Nothing is submitted to Fatoora (clearance or reporting). The QR image reader handles clean, digitally made codes, upright or turned by a right angle; a phone photo taken at an angle may not be readable. It is a small reader written for this project, which checks every read by re-encoding it with the `qrcode` package; it does not do error correction.
@@ -387,6 +387,10 @@ python tools/a11y_check.py  # with a fresh server and `npm ci` in web/: axe-core
 - Data is held in SQLite. On free hosting without a volume it resets when the container restarts.
 - The Arabic interface translates everything the portal itself writes, and the reasons the rules give. Invoice contents, rule names and messages an admin types, and server error messages are shown as written, usually in English.
 - The measured results come from synthetic invoices with a self-written answer key. They are a regression test, not a measure of accuracy on real invoices.
+
+## Acknowledgements
+
+Thanks to Ahsan Ishaq (https://github.com/ahsanishaq721) for reporting the Arabic QR length issue and the missing QR tag check.
 
 ## Licence
 

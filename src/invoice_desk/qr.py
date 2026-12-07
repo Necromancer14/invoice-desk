@@ -2,12 +2,15 @@
 
 Tags 1 to 5: seller name, VAT number, timestamp, total with VAT, VAT amount.
 Each entry is tag (1 byte), length (1 byte), value (UTF-8). The whole thing is base64.
+The length is a count of bytes, not letters: an Arabic letter takes 2 bytes. Some suppliers count letters.
 """
 from __future__ import annotations
 
 import base64
 
 TAGS = {1: "seller_name", 2: "seller_vat", 3: "timestamp", 4: "total", 5: "vat_amount"}
+# how a tag is named in a sentence (the portal translates these)
+TAG_WORDS = {1: "seller name", 2: "VAT number", 3: "time stamp", 4: "total", 5: "VAT amount"}
 
 
 def encode(seller_name: str, vat: str, timestamp: str, total: float, vat_amount: float) -> str:
@@ -20,20 +23,99 @@ def encode(seller_name: str, vat: str, timestamp: str, total: float, vat_amount:
     return base64.b64encode(bytes(out)).decode("ascii")
 
 
-def decode(payload: str | None) -> dict | None:
-    if not payload:
-        return None
+def _entries_by_bytes(raw: bytes):
+    """[(tag, stated length, value bytes)], or None when an entry runs past the end."""
+    out, i = [], 0
+    while i < len(raw):
+        if i + 2 > len(raw):
+            return None
+        tag, n = raw[i], raw[i + 1]
+        if i + 2 + n > len(raw):
+            return None
+        out.append((tag, n, raw[i + 2 : i + 2 + n]))
+        i += 2 + n
+    return out
+
+
+def _entries_by_letters(raw: bytes):
+    """The same, but each length counts UTF-8 letters (code points), as some suppliers wrongly do."""
+    out, i = [], 0
+    while i < len(raw):
+        if i + 2 > len(raw):
+            return None
+        tag, n = raw[i], raw[i + 1]
+        i += 2
+        start = i
+        for _ in range(n):
+            if i >= len(raw):
+                return None
+            b = raw[i]
+            step = 1 if b < 0x80 else 2 if b >> 5 == 0b110 else 3 if b >> 4 == 0b1110 else 4 if b >> 3 == 0b11110 else 0
+            if not step:
+                return None
+            i += step
+        if i > len(raw):
+            return None
+        out.append((tag, n, raw[start:i]))
+    return out
+
+
+def _clean(entries) -> bool:
+    return [e[0] for e in entries] == [1, 2, 3, 4, 5]
+
+
+def _structure(entries) -> list[str]:
+    """What is wrong with a parsed payload: it must have tags 1 to 5, each once, in order, and nothing else."""
+    problems, seen, last = [], set(), 0
+    for tag, _n, _v in entries:
+        if tag not in TAG_WORDS:
+            problems.append(f"QR has an unknown tag ({tag})")
+        elif tag in seen:
+            problems.append(f"QR repeats the {TAG_WORDS[tag]} tag")
+        else:
+            if tag < last:
+                problems.append("QR tags are out of order")
+            last = max(last, tag)
+        seen.add(tag)
+    problems += [f"QR has no {word}" for tag, word in TAG_WORDS.items() if tag not in seen]
+    return list(dict.fromkeys(problems))
+
+
+def _values(entries, errors: str = "replace") -> dict:
+    return {TAGS.get(tag, f"tag{tag}"): v.decode("utf-8", errors) for tag, _n, v in entries}
+
+
+def inspect(payload: str | None) -> dict:
+    """Read a payload and check its structure.
+
+    Returns {"values": dict | None, "problems": [sentences], "recovered": bool}. No problems means a well built
+    payload. When the lengths count letters instead of bytes and the tags then line up, "values" holds what was
+    read that way and "recovered" is True; the problem sentence says which tag and by how much.
+    """
+    if not payload or not payload.strip():
+        return {"values": None, "problems": ["QR payload is not valid base64"], "recovered": False}
     try:
         raw = base64.b64decode(payload.strip(), validate=True)
     except Exception:
-        return None
-    out: dict = {}
-    i = 0
-    while i + 2 <= len(raw):
-        tag, length = raw[i], raw[i + 1]
-        value = raw[i + 2 : i + 2 + length]
-        if len(value) != length:
-            return None
-        out[TAGS.get(tag, f"tag{tag}")] = value.decode("utf-8", "replace")
-        i += 2 + length
-    return out or None
+        return {"values": None, "problems": ["QR payload is not valid base64"], "recovered": False}
+    by_bytes = _entries_by_bytes(raw)
+    if by_bytes is not None and _clean(by_bytes):
+        return {"values": _values(by_bytes), "problems": [], "recovered": False}
+    by_letters = _entries_by_letters(raw)
+    if by_letters is not None and _clean(by_letters):
+        try:
+            values = _values(by_letters, "strict")
+        except UnicodeDecodeError:
+            values = None
+        wrong = [(t, n, len(v)) for t, n, v in by_letters if n != len(v)]
+        if values is not None and wrong:
+            return {"values": values, "recovered": True, "problems": [
+                f"QR length counts letters, not bytes: {TAG_WORDS[t]}: length says {n}, the value is {size} bytes" for t, n, size in wrong]}
+    if by_bytes is None:
+        return {"values": None, "problems": ["QR payload is cut short: an entry runs past the end"], "recovered": False}
+    return {"values": _values(by_bytes) or None, "problems": _structure(by_bytes), "recovered": False}
+
+
+def decode(payload: str | None) -> dict | None:
+    """The values in a payload, or None when it cannot be read. Check inspect() for whether it is well built."""
+    return inspect(payload)["values"]

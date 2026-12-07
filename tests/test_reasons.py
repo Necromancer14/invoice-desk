@@ -2,6 +2,7 @@
 web/src/reasons.ts. These tests make the server's sentences and those templates stay in step: every reason the
 rules, the vendor matcher and the purchase order check can write must be covered, and every template must still be
 one the server writes."""
+import base64
 import json
 import re
 from datetime import date
@@ -29,7 +30,8 @@ def _list(name: str) -> list[str]:
 
 REASONS, MESSAGES = _list("REASONS"), _list("MESSAGES")
 FIELD = "[a-z_]+"
-GROUP = {"field": f"({FIELD})", "fields": f"({FIELD}(?:, {FIELD})*)", "what": "(English name|Arabic name|linked name|VAT number)"}
+GROUP = {"field": f"({FIELD})", "fields": f"({FIELD}(?:, {FIELD})*)", "what": "(English name|Arabic name|linked name|VAT number)",
+         "qrtag": "(seller name|VAT number|time stamp|total|VAT amount)"}
 
 
 def _compile(tpl: str):
@@ -75,6 +77,12 @@ BASE = dict(invoice_number="A-1", issue_date="2026-10-01", due_date="2026-11-01"
             total=1150.0, qr_payload=None, iban=IBAN_A, po_number="PO-100", invoice_type="standard",
             line_items=[dict(description="x", quantity=2, unit_price=500.0, line_total=1000.0, vat_category="S")])
 QR = encode("Other Seller", "300000000000003", "2026-09-01T10:00:00Z", 999.0, 99.0)
+# wrongly built codes: lengths count letters; no total or VAT tag; cut short; an unknown tag, a repeat, wrong order
+QR_LETTERS = "AQvZhdmC2YfZiSDYp9mE2YbYrtmE2KkCDzMwMDAwMDAwMDAwMDAwMwMUMjAyNi0xMi0wN1QxMDozMDowMFoEBjExNS4wMAUFMTUuMDA="
+_GOOD = base64.b64decode(QR)
+QR_NO_TOTAL = base64.b64encode(_GOOD[: _GOOD.index(b"\x04\x06")]).decode()
+QR_CUT = base64.b64encode(_GOOD[:-3]).decode()
+QR_ODD_TAGS = base64.b64encode(bytes([6, 1]) + b"x" + bytes([2, 1]) + b"y" + _GOOD).decode()
 EXTRA_RULES = [
     dict(key="re", name="re", type="regex", severity="review", params={"field": "invoice_number", "pattern": r"[0-9]+"}),
     dict(key="re_bad", name="re_bad", type="regex", severity="review", params={"field": "invoice_number", "pattern": "("}),
@@ -88,7 +96,8 @@ EXTRA_RULES = [
 ]
 RULES = [dict(r, enabled=True) for r in DEFAULT_RULES] + [dict(r, enabled=True, message="") for r in EXTRA_RULES]
 VARIANTS = [
-    {}, dict(seller_vat="12345"), dict(seller_vat=None), dict(buyer_vat="999"), dict(vat_amount=10.0, total=1010.0),
+    {}, dict(qr_payload=QR_LETTERS), dict(qr_payload=QR_NO_TOTAL), dict(qr_payload=QR_CUT), dict(qr_payload=QR_ODD_TAGS),
+    dict(seller_vat="12345"), dict(seller_vat=None), dict(buyer_vat="999"), dict(vat_amount=10.0, total=1010.0),
     dict(vat_amount=None), dict(subtotal=None), dict(total=2000.0), dict(subtotal=900.0, total=1035.0, vat_amount=135.0),
     dict(line_items=[dict(description="x", quantity=3, unit_price=500.0, line_total=1000.0)]), dict(line_items=[]),
     dict(line_items=[dict(description="s", quantity=1, unit_price=None, line_total=None, vat_category="S"),

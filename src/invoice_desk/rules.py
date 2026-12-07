@@ -171,9 +171,10 @@ def r_qr_match(p, f, ctx):
     payload = f.get("qr_payload")
     if not payload:
         return ("fail", "no QR payload") if p.get("required") else ("skip", "no QR payload")
-    q = qr.decode(payload)
-    if not q:
-        return "fail", "QR payload is not valid TLV base64"
+    info = qr.inspect(payload)
+    if info["problems"]:  # not base64, cut short, a wrong tag, a missing tag, or lengths that count letters
+        return "fail", "; ".join(info["problems"])
+    q = info["values"]
     problems = []
     # compare only what is printed: a field the reader could not find is the required-fields rule's business
     if f.get("seller_vat") and vat_key(q.get("seller_vat")) != vat_key(f.get("seller_vat")):

@@ -46,7 +46,13 @@ export const REASONS = [
   tk("{field} missing"),
   // QR code
   tk("no QR payload"),
-  tk("QR payload is not valid TLV base64"),
+  tk("QR payload is not valid base64"),
+  tk("QR payload is cut short: an entry runs past the end"),
+  tk("QR has an unknown tag ({tag})"),
+  tk("QR repeats the {qrtag} tag"),
+  tk("QR tags are out of order"),
+  tk("QR has no {qrtag}"),
+  tk("QR length counts letters, not bytes: {qrtag}: length says {stated}, the value is {actual} bytes"),
   tk("QR VAT {qr} vs printed {printed}"),
   tk("QR date {qr} vs printed issue date {printed}"),
   tk("QR seller name differs from printed name"),
@@ -97,8 +103,10 @@ export const MESSAGES = [
 const WRAP = tk("{message} ({detail})");
 
 const MATCHED_ON: Record<string, string> = { "English name": tk("English name"), "Arabic name": tk("Arabic name"), "linked name": tk("linked name"), "VAT number": tk("VAT number") };
+// the five QR tags as the server names them in a sentence
+const QR_TAG_WORDS: Record<string, string> = { "seller name": tk("seller name"), "VAT number": tk("VAT number"), "time stamp": tk("time stamp"), total: tk("total"), "VAT amount": tk("VAT amount") };
 const FIELD = "[a-z_]+";
-const GROUP: Record<string, string> = { field: `(${FIELD})`, fields: `(${FIELD}(?:, ${FIELD})*)`, what: `(${Object.keys(MATCHED_ON).join("|")})` };
+const GROUP: Record<string, string> = { field: `(${FIELD})`, fields: `(${FIELD}(?:, ${FIELD})*)`, what: `(${Object.keys(MATCHED_ON).join("|")})`, qrtag: `(${Object.keys(QR_TAG_WORDS).join("|")})` };
 // a value never spans "; ", which joins several problems into one line
 const ANY = "((?:(?!; ).)+?)";
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -128,6 +136,7 @@ function translate(text: string, t: T): string | null {
       if (name === "field") vars[name] = t(FIELD_LABEL[v] ?? v);
       else if (name === "fields") vars[name] = v.split(", ").map((f) => t(FIELD_LABEL[f] ?? f)).join("، ");
       else if (name === "what") vars[name] = t(MATCHED_ON[v]);
+      else if (name === "qrtag") vars[name] = t(QR_TAG_WORDS[v]);
       else if (name === "problem") vars[name] = translate(v, t) ?? isolate(v);
       else vars[name] = isolate(v);
     });

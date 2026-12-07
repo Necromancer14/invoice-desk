@@ -114,8 +114,10 @@ export function InvoiceView({ inv, source }: { inv: UblView; source: string | nu
       {inv.qr_payload && (
         <section className="inv-qr">
           <h4>{t("QR code")}</h4>
-          {qr ? <dl className="qr-list">{QR_TAGS.filter(([n]) => qr[n]).map(([n, label]) => <div key={n}><dt>{t(label)}</dt><dd dir="auto">{qr[n]}</dd></div>)}</dl>
-            : <p className="muted">{t("The QR code could not be decoded.")}</p>}
+          {qr ? <>
+            {qr.recovered && <p className="muted">{t("Read from a wrongly built QR code: its lengths count letters, not bytes.")}</p>}
+            <dl className="qr-list">{QR_TAGS.filter(([n]) => qr.values[n]).map(([n, label]) => <div key={n}><dt>{t(label)}</dt><dd dir="auto">{qr.values[n]}</dd></div>)}</dl>
+          </> : <p className="muted">{t("The QR code could not be decoded.")}</p>}
           <p className="inv-payload" dir="ltr">{inv.qr_payload}</p>
         </section>
       )}
@@ -164,18 +166,45 @@ export function Document({ run }: { run: Run }) {
 }
 
 /** The ZATCA-style QR payload: base64 of tag-length-value fields (1 seller, 2 VAT number, 3 time stamp, 4 total, 5 VAT). */
-function decodeQr(payload: string | null | undefined): Record<number, string> | null {
+type QrRead = { values: Record<number, string>; recovered: boolean };
+type QrEntry = [tag: number, value: Uint8Array, stated: number];
+/** Entries whose length counts bytes, or letters (UTF-8 code points) when `letters` is set; null if one runs past the end. */
+function qrEntries(raw: Uint8Array, letters: boolean): QrEntry[] | null {
+  const out: QrEntry[] = [];
+  for (let i = 0; i < raw.length;) {
+    if (i + 2 > raw.length) return null;
+    const tag = raw[i], len = raw[i + 1];
+    i += 2;
+    const start = i;
+    if (letters) {
+      for (let k = 0; k < len; k++) {
+        if (i >= raw.length) return null;
+        const b = raw[i];
+        const step = b < 0x80 ? 1 : b >> 5 === 0b110 ? 2 : b >> 4 === 0b1110 ? 3 : b >> 3 === 0b11110 ? 4 : 0;
+        if (!step) return null;
+        i += step;
+      }
+    } else i += len;
+    if (i > raw.length) return null;
+    out.push([tag, raw.slice(start, i), len]);
+  }
+  return out;
+}
+const qrClean = (e: QrEntry[]) => e.map(([t]) => t).join() === "1,2,3,4,5";
+/** The same reading as qr.inspect in the server: bytes first; if the structure is wrong, try counting letters. */
+function decodeQr(payload: string | null | undefined): QrRead | null {
   if (!payload) return null;
   try {
     const raw = Uint8Array.from(atob(payload.trim()), (c) => c.charCodeAt(0));
-    const out: Record<number, string> = {};
-    for (let i = 0; i + 2 <= raw.length;) {
-      const tag = raw[i], len = raw[i + 1];
-      if (i + 2 + len > raw.length) return null;
-      out[tag] = new TextDecoder().decode(raw.slice(i + 2, i + 2 + len));
-      i += 2 + len;
+    const read = (e: QrEntry[], fatal = false) => { const out: Record<number, string> = {}; for (const [tag, v] of e) out[tag] = new TextDecoder("utf-8", { fatal }).decode(v); return out; };
+    const bytes = qrEntries(raw, false);
+    if (bytes && qrClean(bytes)) return { values: read(bytes), recovered: false };
+    const letters = qrEntries(raw, true);
+    if (letters && qrClean(letters)) {
+      try { if (letters.some(([, v, n]) => v.length !== n)) return { values: read(letters, true), recovered: true }; } catch { /* not UTF-8: fall through */ }
     }
-    return Object.keys(out).length ? out : null;
+    if (!bytes || !bytes.length) return null;
+    return { values: read(bytes), recovered: false };
   } catch { return null; }
 }
 const QR_TAGS: [number, string][] = [[1, tk("Seller")], [2, tk("Seller VAT number")], [3, tk("Time stamp")], [4, tk("Total")], [5, tk("VAT amount")]];
@@ -334,7 +363,8 @@ export function Evidence({ run, onChange, checks = true }: { run: Run; onChange?
       {qr && (
         <section>
           <h3 className="sec-title">{t("What the QR code says")}</h3>
-          <dl className="qr-list">{QR_TAGS.filter(([n]) => qr[n]).map(([n, label]) => <div key={n}><dt>{t(label)}</dt><dd dir="auto">{qr[n]}</dd></div>)}</dl>
+          {qr.recovered && <p className="muted">{t("Read from a wrongly built QR code: its lengths count letters, not bytes.")}</p>}
+          <dl className="qr-list">{QR_TAGS.filter(([n]) => qr.values[n]).map(([n, label]) => <div key={n}><dt>{t(label)}</dt><dd dir="auto">{qr.values[n]}</dd></div>)}</dl>
         </section>
       )}
       {run.timeline && run.timeline.length > 0 && (
