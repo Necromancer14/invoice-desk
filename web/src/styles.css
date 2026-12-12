@@ -610,7 +610,8 @@ th[aria-sort] { color: var(--ink); }
 .rv-amt { display: inline-flex; align-items: baseline; gap: 6px; }
 .rv-amt .num { font: 600 42px/1 var(--font-num); letter-spacing: -.01em; }
 .rv-amt .cur { font: 600 14px/1 var(--font-num); color: var(--muted); }
-.rv-split { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
+.rv-split { color: var(--muted); font-size: var(--t-xs); min-width: 0; }
+.rv-split > span:not([aria-hidden]) { white-space: nowrap; }
 .rv-split b { color: var(--ink-2); font-weight: 600; }
 .rv-btns { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
 .rv-btns .btn { min-height: 44px; font-weight: 600; }

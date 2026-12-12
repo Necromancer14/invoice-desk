@@ -181,9 +181,10 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, po
         <div className="rv-total">
           <bdi dir="ltr" className="rv-amt"><span className="num">{f.total == null ? "–" : num(f.total, 2)}</span>{f.currency && <span className="cur">{f.currency}</span>}</bdi>
           <span className="rv-split">
-            {t("Subtotal")} <b><bdi dir="ltr">{f.subtotal == null ? "–" : num(f.subtotal, 2)}</bdi></b>
-            <span aria-hidden="true"> · </span>{t("VAT")} <b><bdi dir="ltr">{f.vat_amount == null ? "–" : num(f.vat_amount, 2)}</bdi></b>
-            {f.due_date && <><span aria-hidden="true"> · </span>{t("Due")} <b><bdi>{day(f.due_date)}</bdi></b></>}
+            {/* each label stays with its value; on a narrow screen the line breaks between them */}
+            <span>{t("Subtotal")} <b><bdi dir="ltr">{f.subtotal == null ? "–" : num(f.subtotal, 2)}</bdi></b></span>
+            <span aria-hidden="true"> · </span><span>{t("VAT")} <b><bdi dir="ltr">{f.vat_amount == null ? "–" : num(f.vat_amount, 2)}</bdi></b></span>
+            {f.due_date && <><span aria-hidden="true"> · </span><span>{t("Due")} <b><bdi>{day(f.due_date)}</bdi></b></span></>}
           </span>
         </div>
         {canAct ? (

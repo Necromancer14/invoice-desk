@@ -560,9 +560,11 @@ def phone_review(page: Page) -> None:
     Nothing scrolls sideways, here or on the dashboard, whose figure tiles sit two by two. Both languages."""
     page.set_viewport_size({"width": 390, "height": 844})
     sign_in(page)
-    load_samples(page, ["inv-090.pdf", "inv-092.pdf", "inv-084.xml", "inv-089.txt"])
+    # inv-017 has six-figure amounts and a due date: its summary line is the longest, in Arabic wider than the phone
+    load_samples(page, ["inv-090.pdf", "inv-092.pdf", "inv-084.xml", "inv-089.txt", "inv-017.pdf"])
+    big = next(i["id"] for i in api(page, "GET", "/review/queue")["body"] if i["filename"] == "inv-017.pdf")
     for lang in ("en", "ar"):
-        page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review'; location.reload()")
+        page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review/{big}'; location.reload()")
         page.wait_for_selector(".rvm-top")
         tabs = page.locator(".rv-tabs [role=tab]")
         expect(tabs).to_have_count(3)

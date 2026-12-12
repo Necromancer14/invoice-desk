@@ -190,6 +190,13 @@ def test_phone_review_opens_on_the_original():
     assert "useState<Tab>(first)" in panel and "setTab(first)" in panel
 
 
+def test_the_review_summary_line_wraps_between_its_items():
+    # in Arabic on a phone, "Subtotal · VAT · Due" is wider than the screen; a nowrap line widened the whole page
+    rule = re.search(r"\.rv-split \{[^}]*\}", CSS)[0]
+    assert "nowrap" not in rule
+    assert ".rv-split > span:not([aria-hidden]) { white-space: nowrap; }" in CSS
+
+
 def test_copilot_says_what_is_wrong_with_a_wrongly_built_qr():
     cp = (WEB / "views" / "Copilot.tsx").read_text(encoding="utf-8")
     # the rule-based finding and an AI reason both carry the check's own words when the QR itself is built wrongly
