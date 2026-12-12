@@ -275,8 +275,14 @@ th[aria-sort] { color: var(--ink); }
 .hbar b { text-align: end; font-weight: 600; }
 .dash { gap: var(--s4); }
 /* the headline: the share that cleared without a person, then the other figures, then where every invoice ended up */
-.hero-top { display: flex; align-items: flex-end; gap: var(--s5) var(--s6); flex-wrap: wrap; margin-bottom: var(--s5); }
-.headline { display: flex; flex-direction: column; }
+.hero { padding-block: var(--s3); }
+.page-head.greet { margin-bottom: var(--s3); }
+.hero-top { display: flex; align-items: center; gap: var(--s3) var(--s6); flex-wrap: wrap; margin-bottom: var(--s3); }
+/* the share on the left, what it means beside it (not under it), so the card is two lines shorter */
+.headline { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); align-items: center; }
+.headline > b { grid-row: 1 / span 2; }
+.headline > span { margin-top: 0; align-self: end; }
+.headline > .delta { align-self: start; }
 .headline b { font-size: var(--t-3xl); font-weight: 600; line-height: 1; letter-spacing: -.02em; color: var(--brand-ink); }
 .headline > span { margin-top: var(--s2); color: var(--ink-2); font-weight: 500; }
 .headline > .delta { margin-top: var(--s1); }
@@ -296,7 +302,11 @@ th[aria-sort] { color: var(--ink); }
 .dc-col.zero::after { content: ""; position: absolute; inset-inline: 30%; bottom: 0; height: 2px; background: var(--line-strong); }
 .dc-bar { position: relative; width: 100%; min-height: 2px; background: var(--brand); border-radius: 4px 4px 0 0; }
 .dc-val { position: absolute; bottom: 100%; inset-inline: -12px; text-align: center; font-size: var(--t-xs); font-weight: 600; color: var(--ink); padding-bottom: 2px; }
-.dc-axis { display: flex; justify-content: space-between; margin-top: 6px; margin-inline-end: 28px; }
+.dc-axis { position: relative; height: 18px; margin-top: 6px; margin-inline-end: 28px; }
+.dc-axis > span { position: absolute; top: 0; white-space: nowrap; line-height: 18px; }
+.dc-axis > .start { inset-inline-start: 0; } .dc-axis > .end { inset-inline-end: 0; }
+.dc-axis > .mid { transform: translateX(-50%); } [dir="rtl"] .dc-axis > .mid { transform: translateX(50%); }
+@media (max-width: 1100px) { .dc-axis > .mid { display: none; } }
 
 /* greeting: who, today, and one sentence about what needs a person */
 .page-head.greet { align-items: center; }
@@ -326,8 +336,11 @@ th[aria-sort] { color: var(--ink); }
 .delta.good { color: var(--ok); } .delta.bad { color: var(--bad); } .delta.neutral { color: var(--ink-2); }
 .delta.none, .delta.flat { color: var(--muted); font-weight: 400; }
 /* invoices per day by outcome */
-.oc { margin: var(--s5) 0 0; }
-.oc-legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); margin-bottom: var(--s3); }
+.oc { margin: var(--s3) 0 0; }
+.oc-legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); }
+/* the split bar and its legend share a line (the legend wraps under the bar on a narrow card) */
+.hero-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.hero-bar .strip { flex: 1 1 260px; height: 24px; }
 .oc-key { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--t-sm); color: var(--ink-2); padding: 3px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .oc-key:hover { background: var(--surface-2); }
 .oc-key[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
@@ -336,8 +349,12 @@ th[aria-sort] { color: var(--ink); }
 .oc-key i, .oc-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .oc-key i.a, .oc-tip i.a, .oc-seg.a { background: var(--chart-auto); } .oc-key i.h, .oc-tip i.h, .oc-seg.h { background: var(--chart-person); }
 .oc-key i.r, .oc-tip i.r, .oc-seg.r { background: var(--chart-wait); } .oc-key i.x, .oc-tip i.x, .oc-seg.x { background: var(--chart-rej); }
-.oc-plot { position: relative; height: 180px; margin-inline-end: 28px; border-bottom: 1px solid var(--line-strong); }
-.oc-grid { position: absolute; inset-inline: 0; top: 50%; border-top: 1px dashed var(--line); }
+/* at least 200 px tall; taller when the window allows it, so the day labels still end inside the screen */
+.oc-plot { position: relative; height: clamp(200px, calc(100vh - 560px), 320px); margin-inline-end: 28px; border-bottom: 1px solid var(--line-strong); }
+/* gridlines at the top tick and the middle tick (the baseline is the 0 line), faint in both themes */
+.oc-grid { position: absolute; inset-inline: 0; top: 50%; border-top: 1px dashed color-mix(in srgb, var(--ink) 14%, transparent); }
+.oc-grid.top { top: 0; }
+.dc-tick.zero { top: 100%; }
 /* one column per day; the bar sits on the baseline, its parts stacked with a 2 px gap and a rounded top end */
 .oc-cols { position: absolute; inset: 0; display: flex; }
 .oc-cols > div { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 2px; border-radius: 4px 4px 0 0; }
@@ -671,7 +688,7 @@ label.btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .notice .outcome { font-size: var(--t-lg); }
 .eval-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
 /* demo note: one quiet line with an amber mark, so it is seen without shouting */
-.demo-note { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s4); padding: 6px 12px; border-radius: var(--r-md); font-size: var(--t-sm); color: var(--ink-2); background: var(--warn-bg); }
+.demo-note { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); padding: 6px 12px; border-radius: var(--r-md); font-size: var(--t-sm); color: var(--ink-2); background: var(--warn-bg); }
 .demo-note::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn-solid); }
 /* welcome card: first visit on an empty database */
 .page-note { margin: calc(-1 * var(--s4)) 0 var(--s4); max-width: 72ch; font-size: var(--t-sm); color: var(--muted); }
@@ -802,7 +819,7 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
   font-family: var(--font-num); font-variant-numeric: tabular-nums lining-nums; font-weight: 600; letter-spacing: -.01em;
 }
 .tile-value { font-size: 34px; }
-.headline b { font-size: 72px; color: var(--ink); }
+.headline b { font-size: 52px; color: var(--ink); }
 
 /* ---------- buttons: a soft lift and the pointer glow on hover, a quick press, one sheen on primary buttons ---------- */
 .btn { position: relative; isolation: isolate; overflow: hidden; transition: transform 160ms var(--ease); }

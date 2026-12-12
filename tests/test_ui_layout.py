@@ -202,3 +202,17 @@ def test_copilot_says_what_is_wrong_with_a_wrongly_built_qr():
     # the rule-based finding and an AI reason both carry the check's own words when the QR itself is built wrongly
     assert "f.built_wrongly" in cp and 'typeof it.qr_detail === "string"' in cp
     assert cp.count("qrBuiltWrongly(") >= 3     # defined once, used for both stacks
+
+
+def test_dashboard_chart_is_compact_and_has_a_clean_scale():
+    """The chart's day labels were below the fold on a laptop screen. The hero is tighter, the legend shares the split
+    bar's line, the plot is at least 200 px tall, and the scale has gridlines and labels at 0, the middle and the top."""
+    dash = (WEB / "views" / "Dashboard.tsx").read_text(encoding="utf-8")
+    assert re.search(r"\.oc-plot \{[^}]*height: clamp\(200px,", CSS)
+    assert ".hero-bar" in CSS and 'className="hero-bar"' in dash and dash.index('className="hero-bar"') < dash.index("<OutcomeChart")
+    for cls in ('"dc-tick top num"', '"dc-tick mid num"', '"dc-tick zero num"', '"oc-grid top"'):
+        assert cls in dash, cls
+    assert re.search(r"\.dc-tick \{[^}]*inset-inline-end: -28px", CSS)           # labels at the inline end, so they mirror in RTL
+    assert ".dc-axis > .mid { transform: translateX(-50%); } [dir=\"rtl\"] .dc-axis > .mid { transform: translateX(50%); }" in CSS
+    assert "@media (max-width: 1100px) { .dc-axis > .mid { display: none; } }" in CSS  # middle labels are thinned out when narrow
+    assert re.search(r"\.headline b \{ font-size: 52px", CSS)

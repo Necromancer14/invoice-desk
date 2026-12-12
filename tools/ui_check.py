@@ -1093,7 +1093,70 @@ def app_layout(page: Page) -> None:
     check("phone: the sheet closes after choosing a page", closed)
 
 
-CHECKS = [ambient_light, hover_motion, pointer_glow, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+_CHART_BOX = """() => { const r = e => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, h: b.height }; };
+    const labels = [...document.querySelectorAll('.oc .dc-axis > span')].filter(e => getComputedStyle(e).display !== 'none').map(r);
+    return { labels, chart: r(document.querySelector('.oc')), plot: r(document.querySelector('.oc-plot')), hero: r(document.querySelector('.hero')) }; }"""
+
+
+def chart_fits(page: Page) -> None:
+    """The whole stacked-bar chart, with its day labels, is on screen without scrolling at 1920x940 and 1536x730 (125%
+    Windows scaling), and the chart is at least 200 px tall. In English and Arabic, light and dark, for every period and
+    every scope, nothing is clipped by the card and the day labels do not touch each other."""
+    sign_in(page)
+    load_samples(page, ["inv-003.txt", "inv-016.pdf", "inv-089.txt"])
+    api(page, "POST", "/samples/demo", {})
+    page.wait_for_function("document.readyState === 'complete'")
+    for _ in range(240):  # the welcome set and its history are read one invoice at a time
+        s = api(page, "GET", "/stats")["body"]
+        if s["total"] > 40 and s["by_status"]["queued"] + s["by_status"]["processing"] == 0:
+            break
+        page.wait_for_timeout(500)
+    job = api(page, "POST", "/evaluation/run", {"mode": "rules"})["body"]["job"]  # so the Evaluation scope has bars too
+    for _ in range(240):
+        if api(page, "GET", f"/evaluation/jobs/{job}")["body"]["status"] != "running":
+            break
+        page.wait_for_timeout(500)
+    for w, h in ((1920, 940), (1536, 730)):
+        page.set_viewport_size({"width": w, "height": h})
+        page.evaluate("localStorage.setItem('id-period', '7'); location.hash = '#/dashboard'; location.reload()")
+        page.wait_for_selector(".oc-plot")
+        page.wait_for_function("!document.querySelector('.notice .spinner')")
+        page.wait_for_timeout(1500)
+        g = page.evaluate(_CHART_BOX)
+        last = g["labels"][-1]
+        check(f"chart fits at {w}x{h}: the last day label is inside the window", last["b"] <= h and last["r"] <= w and last["t"] >= 0, f"label {last}, window {w}x{h}")
+        check(f"chart fits at {w}x{h}: the last day label is inside the chart", g["chart"]["t"] <= last["t"] and last["b"] <= g["chart"]["b"] + 0.5
+              and g["plot"]["l"] <= last["l"] and last["r"] <= g["plot"]["r"] + 0.5, f"label {last}, chart {g['chart']}")
+        check(f"chart fits at {w}x{h}: the bars are at least 200 px tall", g["plot"]["h"] >= 199.5, str(g["plot"]["h"]))
+    # clipping and overlap across every language, theme, period and scope (at the common laptop size)
+    page.set_viewport_size({"width": 1536, "height": 730})
+    bad: list[str] = []
+    for lang in ("en", "ar"):
+        for theme in ("light", "dark"):
+            page.evaluate("([l, t]) => { localStorage.setItem('id-lang', l); localStorage.setItem('id-theme', t); localStorage.setItem('id-period', '7'); location.hash = '#/dashboard'; location.reload(); }", [lang, theme])
+            page.wait_for_selector(".oc-plot")
+            for scope in range(3):
+                page.wait_for_selector(".greet .seg")
+                page.locator(".greet .seg").nth(1).locator("button").nth(scope).click()
+                for period in range(4):
+                    page.wait_for_selector(".greet .seg")
+                    page.locator(".greet .seg").nth(0).locator("button").nth(period).click()
+                    page.wait_for_timeout(700)
+                    if page.locator(".oc-plot").count() == 0:
+                        bad.append(f"{lang}/{theme}/period {period}/scope {scope}: no chart to check")
+                        continue
+                    g = page.evaluate(_CHART_BOX)
+                    where = f"{lang}/{theme}/period {period}/scope {scope}"
+                    ls = sorted(g["labels"], key=lambda x: x["l"])
+                    if any(x["l"] < g["hero"]["l"] or x["r"] > g["hero"]["r"] or x["b"] > g["hero"]["b"] or x["t"] < g["plot"]["b"] - 1 for x in ls):
+                        bad.append(f"{where}: a label is clipped")
+                    if any(a["r"] > b["l"] - 4 for a, b in zip(ls, ls[1:])):
+                        bad.append(f"{where}: labels touch")
+    check("chart fits: no clipped or touching day labels in either language, theme, period or scope", not bad, "; ".join(bad[:4]))
+    page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light')")
+
+
+CHECKS = [chart_fits, ambient_light, hover_motion, pointer_glow, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

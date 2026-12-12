@@ -174,29 +174,54 @@ function Tile({ label, value, title, delta, spark, foot }: { label: string; valu
 /** Invoices per day (or hour, for Today), one bar each, stacked by outcome with a thin gap between the parts. The
  *  legend switches a series off and on; the bar under the pointer shows that day's counts. A list of the days is
  *  there for screen readers. Bars are laid out in the reading direction, so time runs right to left in Arabic. */
-function OutcomeChart({ series }: { series: PeriodDay[] }) {
+function HeroBars({ parts, sum, series }: { parts: { k: string; n: number; label: string }[]; sum: number; series: PeriodDay[] }) {
   const { t } = useApp();
   const [off, setOff] = useState<Set<SeriesKey>>(new Set());
-  const [hover, setHover] = useState<number | null>(null);
   const shown = SERIES.filter((s) => !off.has(s.k));
+  return (
+    <>
+      <div className="hero-bar">
+        {sum > 0 && <div className="strip" role="img" aria-label={parts.map((x) => `${t(x.label)}: ${num(x.n)}`).join("، ")}>
+          {parts.filter((x) => x.n).map((x) => <div key={x.k} className={x.k} style={{ flexGrow: x.n }}>{x.n / sum > 0.07 ? num(x.n) : ""}</div>)}
+        </div>}
+        <div className="oc-legend" role="group" aria-label={t("Show or hide a series")}>
+          {SERIES.map((s) => (
+            <button key={s.k} className="oc-key" aria-pressed={!off.has(s.k)}
+              onClick={() => setOff((o) => { const c = new Set(o); if (c.has(s.k)) c.delete(s.k); else if (shown.length > 1) c.add(s.k); return c; })}>
+              <i className={s.cls} />{t(s.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <OutcomeChart series={series} shown={shown} />
+    </>
+  );
+}
+
+/** Which day labels sit under the bars: the first, the last and up to three between, evenly spaced. The first and the
+ *  last are kept inside the plot (start- and end-aligned); the middle ones are centred under their bar and are hidden on
+ *  narrow screens, where they would touch. */
+function axisLabels(n: number): { i: number; at: "start" | "mid" | "end" }[] {
+  if (n <= 1) return [{ i: 0, at: "start" }];
+  const k = n <= 7 ? n : 5, idx: number[] = [];
+  for (let j = 0; j < k; j++) idx.push(Math.round((j * (n - 1)) / (k - 1)));
+  return [...new Set(idx)].map((i) => ({ i, at: i === 0 ? "start" : i === n - 1 ? "end" : "mid" }));
+}
+
+function OutcomeChart({ series, shown }: { series: PeriodDay[]; shown: (typeof SERIES)[number][] }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const { t } = useApp();
   const totals = series.map((d) => shown.reduce((a, s) => a + d[s.k], 0));
   const top = niceMax(Math.max(0, ...totals));
   const n = series.length;
   const h = hover == null ? null : series[hover];
   return (
     <figure className="oc">
-      <div className="oc-legend" role="group" aria-label={t("Show or hide a series")}>
-        {SERIES.map((s) => (
-          <button key={s.k} className="oc-key" aria-pressed={!off.has(s.k)}
-            onClick={() => setOff((o) => { const c = new Set(o); if (c.has(s.k)) c.delete(s.k); else if (shown.length > 1) c.add(s.k); return c; })}>
-            <i className={s.cls} />{t(s.label)}
-          </button>
-        ))}
-      </div>
       <div className="oc-plot" aria-hidden="true">
         <span className="dc-tick top num">{num(top)}</span>
         <span className="dc-tick mid num">{num(top / 2)}</span>
-        <span className="oc-grid" />
+        <span className="dc-tick zero num">{num(0)}</span>
+        <span className="oc-grid top" /><span className="oc-grid" />
         <div className={`oc-cols${n > 45 ? " dense" : ""}`} onMouseLeave={() => setHover(null)}>
           {series.map((d, i) => (
             <div key={d.day} className={hover === i ? "on" : undefined} onMouseEnter={() => setHover(i)}>
@@ -216,7 +241,9 @@ function OutcomeChart({ series }: { series: PeriodDay[] }) {
           </div>
         )}
       </div>
-      <div className="dc-axis small muted"><span>{pointLabel(series[0].day)}</span><span>{pointLabel(series[series.length - 1].day)}</span></div>
+      <div className="dc-axis small muted" aria-hidden="true">
+        {axisLabels(n).map((l) => <span key={l.i} className={l.at} style={l.at === "mid" ? { insetInlineStart: `${((l.i + 0.5) / n) * 100}%` } : undefined}>{pointLabel(series[l.i].day)}</span>)}
+      </div>
       <figcaption className="sr-only">{series[0].day.length > 10 ? t("Invoices received per hour today, by outcome") : t("Invoices received per day, by outcome")}
         <ul>{series.map((d) => <li key={d.day}>{pointLabel(d.day)}: {SERIES.map((s) => `${t(s.label)} ${num(d[s.k])}`).join(", ")}</li>)}</ul>
       </figcaption>
@@ -378,10 +405,7 @@ export default function Dashboard() {
               <div className="kpi"><b className="num">{count(s.human_corrected)}</b><span>{t("fixed by a reviewer")}</span></div>
             </div>
           </div>
-          {sum > 0 && <div className="strip" role="img" aria-label={parts.map((x) => `${t(x.label)}: ${num(x.n)}`).join("، ")}>
-            {parts.filter((x) => x.n).map((x) => <div key={x.k} className={x.k} style={{ flexGrow: x.n }}>{x.n / sum > 0.07 ? num(x.n) : ""}</div>)}
-          </div>}
-          <OutcomeChart series={p.series} />
+          <HeroBars parts={parts} sum={sum} series={p.series} />
         </section>
 
         <div className="grid g2">
