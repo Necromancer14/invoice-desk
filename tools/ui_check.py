@@ -958,6 +958,70 @@ def hover_motion(page: Page) -> None:
     check("sidebar footer button lifts on hover", foot.evaluate("e => getComputedStyle(e).transform").endswith("-1.5)"))
 
 
+_GLOW = "e => { const s = getComputedStyle(e, '%s'); const m = new DOMMatrix(s.transform); return [m.e, m.f, parseFloat(s.opacity)]; }"
+
+
+def pointer_glow(page: Page) -> None:
+    """The soft glow follows the pointer over a dashboard tile, a card, a queue row and the Upload invoices button: its
+    position changes between frames and the pixels under it change. It once worked only on buttons, because the cards
+    were never given the class the mock added with a script. Off under reduced motion and under the Settings switch."""
+    sign_in(page)
+    load_samples(page, ["inv-003.txt", "inv-016.pdf", "inv-089.txt"])
+    page.evaluate("localStorage.setItem('id-theme', 'light'); location.hash = '#/dashboard'; location.reload()")
+    expect(page.locator(".tile").first).to_be_visible()
+    page.wait_for_timeout(1800)  # figures count up and bars grow once, then stand still
+    targets = {
+        "dashboard tile": page.locator(".tile").first,
+        "card": page.locator(".panel:not(.tile):not(.flush)").nth(0),
+        "queue row": page.locator(".wl li").first,
+        "Upload invoices button": page.locator(".btn.primary", has_text="Upload invoices"),
+    }
+    pseudo = {"queue row": "::before"}
+
+    def where(loc, fx: float, fy: float, steps: int = 6) -> list:
+        box = loc.bounding_box()
+        page.mouse.move(box["x"] + box["width"] * fx, box["y"] + box["height"] * fy, steps=steps)
+        page.wait_for_timeout(450)  # the opacity fades in over 320 ms
+        return loc.evaluate(_GLOW % pseudo.get(name, "::before"))
+
+    for name, loc in targets.items():
+        expect(loc).to_be_visible()
+        loc.scroll_into_view_if_needed()
+        page.mouse.move(2, 700)
+        page.wait_for_timeout(450)
+        box = loc.bounding_box()
+        clip = {"x": box["x"], "y": box["y"], "width": box["width"], "height": box["height"]}
+        rest = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+        a = where(loc, 0.2, 0.5)
+        shot_a = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+        b = where(loc, 0.8, 0.5)
+        shot_b = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+        check(f"pointer glow: the {name} shows the glow under the pointer", a[2] > 0 and b[2] > 0, f"opacity {a[2]} / {b[2]}")
+        check(f"pointer glow: the {name} glow moves with the pointer", abs(b[0] - a[0]) >= box["width"] * 0.4 - 6, f"x {a[0]:.0f} -> {b[0]:.0f}, box {box['width']:.0f} wide")
+        check(f"pointer glow: the {name} pixels change as it moves", ImageChops.difference(shot_a, shot_b).getbbox() is not None and ImageChops.difference(rest, shot_a).getbbox() is not None)
+
+    # off under the device setting and under the Settings switch: the glow layer stays invisible and stays put
+    for how in ("device setting", "Settings switch"):
+        if how == "device setting":
+            page.emulate_media(reduced_motion="reduce")
+        else:
+            page.emulate_media(reduced_motion="no-preference")
+            page.evaluate("document.documentElement.dataset.motion = 'reduce'")
+        for name in ("dashboard tile", "Upload invoices button"):
+            name_ = name
+            loc = targets[name_]
+            loc.scroll_into_view_if_needed()
+            page.mouse.move(2, 700)
+            page.wait_for_timeout(200)
+            box = loc.bounding_box()
+            page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2, steps=4)
+            page.wait_for_timeout(450)
+            got = loc.evaluate(_GLOW % "::before")
+            check(f"pointer glow: the {name_} has no glow under the {how}", got[2] == 0, f"opacity {got[2]}")
+    page.evaluate("delete document.documentElement.dataset.motion")
+    page.emulate_media(reduced_motion="no-preference")
+
+
 def app_layout(page: Page) -> None:
     """Ctrl+K opens the command bar and returns focus when closed; G then a letter jumps; the review route shows
     the icon rail; on a phone the bottom bar and the sheet work and the sheet is not hidden under the bars."""
@@ -1021,7 +1085,7 @@ def app_layout(page: Page) -> None:
     check("phone: the sheet closes after choosing a page", closed)
 
 
-CHECKS = [ambient_light, hover_motion, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+CHECKS = [ambient_light, hover_motion, pointer_glow, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

@@ -70,6 +70,19 @@ def test_motion_is_off_under_reduced_motion_and_the_switch():
         assert props <= {"transform", "opacity"}, (name, props)
 
 
+def test_pointer_glow_is_wired_to_tiles_cards_rows_and_buttons():
+    """The glow worked on buttons only: the mock added a .glow class to tiles and cards with a script and the app never
+    did. The CSS now picks them by selector and the pointer script updates every glowing element under the pointer."""
+    for sel in (".panel::before", ".tile::before", ".wl li::before", ".rv-qi::after"):
+        assert sel in CSS, sel
+    assert re.search(r"\.panel:hover::before[^{]*\{[^}]*opacity: var\(--glow-alpha\)", CSS)
+    # off under the Settings switch and the device setting (the opacity is forced to 0, not just left still)
+    assert re.search(r':root\[data-motion="reduce"\] :is\([^)]*\.panel[^)]*\)::before[^{]*\{[^}]*opacity: 0 !important', CSS)
+    assert re.search(r"@media \(prefers-reduced-motion: reduce\)\s*\{.*?\.panel[^{]*\{[^}]*opacity: 0 !important", CSS, re.S)
+    motion = (WEB / "src" / "motion.tsx").read_text(encoding="utf-8")
+    assert "reducedMotion()" in motion and ".panel" in motion and ".tile" in motion and ".wl li" in motion and ".rv-qi" in motion
+
+
 def test_ambient_light_is_strong_enough_to_see_and_starts_moving():
     """The light was running but invisible: 8% at a soft centre-to-edge fade, drifting from a standstill. It now has a
     firm core, a peak that matches the contrast-checked token, and starts mid-drift (tools/ui_check.py measures it)."""

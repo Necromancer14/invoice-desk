@@ -823,14 +823,17 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 /* the focus ring sits outside the button, so overflow never clips it */
 .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* the same glow on figure tiles and cards that opt in */
-.glow { position: relative; isolation: isolate; overflow: hidden; }
-.glow::before {
+/* the same glow on figure tiles, cards and queue rows. The mock opted these in with a script that added a .glow class;
+   the app never did, so only the buttons glowed. They are now picked by selector (and .glow still works by hand).
+   The review queue row (.rv-qi) already uses ::before for its selection bar, so its glow is on ::after. */
+.glow, .panel, .tile, .wl li, .rv-qi { position: relative; isolation: isolate; overflow: hidden; }
+.glow::before, .panel::before, .tile::before, .wl li::before, .rv-qi::after {
   content: ""; position: absolute; left: 0; top: 0; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%; z-index: -1; pointer-events: none;
   background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
 }
-.glow:hover::before { opacity: var(--glow-alpha); }
-.glow.soft:hover::before { opacity: calc(var(--glow-alpha) * .6); }
+.wl li::before, .rv-qi::after { width: 180px; height: 180px; margin: -90px 0 0 -90px; }
+.glow:hover::before, .panel:hover::before, .tile:hover::before { opacity: var(--glow-alpha); }
+.wl li:hover::before, .rv-qi:hover::after, .glow.soft:hover::before { opacity: calc(var(--glow-alpha) * .6); }
 
 /* the controls that are not .btn: sidebar items get the soft glow (they sit on the page, so it is checked over the
    gradient), chips and the sign-in roles also lift and press like buttons. Before this, hovering "Upload invoices" in
@@ -904,8 +907,12 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 /* reduced motion: the device setting or the Settings switch. Nothing drifts, shimmers, counts, slides or lifts */
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }
 :root[data-motion="reduce"] :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
+/* the pointer glow is off altogether, not just still */
+:root[data-motion="reduce"] :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li)::before,
+:root[data-motion="reduce"] :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+  :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li)::before, :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
   :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
   .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); }
 }

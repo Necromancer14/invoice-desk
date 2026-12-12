@@ -22,12 +22,15 @@ export function setReduceMotion(on: boolean) {
  *  through --gx/--gy), and the light rests while the tab is hidden. */
 export function useMotionSetup() {
   useEffect(() => {
+    const SEL = ".btn, .glow, .panel, .tile, .wl li, .rv-qi, .nav button, .chip, .roles button";
     const move = (e: PointerEvent) => {
-      const el = (e.target as Element | null)?.closest?.(".btn, .glow, .nav button, .chip, .roles button") as HTMLElement | null;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--gx", `${e.clientX - r.left}px`);
-      el.style.setProperty("--gy", `${e.clientY - r.top}px`);
+      if (reducedMotion()) return;
+      // every glowing element under the pointer, innermost first: a button inside a tile moves both glows
+      for (let el = (e.target as Element | null)?.closest?.(SEL) as HTMLElement | null | undefined; el; el = el.parentElement?.closest(SEL) as HTMLElement | null) {
+        const r = el.getBoundingClientRect();
+        el.style.setProperty("--gx", `${e.clientX - r.left}px`);
+        el.style.setProperty("--gy", `${e.clientY - r.top}px`);
+      }
     };
     const vis = () => document.documentElement.classList.toggle("tab-hidden", document.hidden);
     document.addEventListener("pointermove", move, { passive: true });
