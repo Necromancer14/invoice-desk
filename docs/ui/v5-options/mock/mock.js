@@ -19,6 +19,8 @@ const reduced = still || motionPref === "reduce" || matchMedia("(prefers-reduced
 // Ambient light rests while the tab is hidden.
 document.addEventListener("visibilitychange", () => root.classList.toggle("tab-hidden", document.hidden));
 const AMB = `<div class="amb" aria-hidden="true"><i class="e1"></i><i class="g1"></i><i class="e2"></i></div>`;
+/** The review screen's light: behind the opaque panes, fainter and slower. */
+const AMB_CALM = AMB.replace('class="amb"', 'class="amb calm"');
 
 // ---------- icons ----------
 const PATHS = {
@@ -326,7 +328,7 @@ function queueHeadNK(close) {
 function reviewDesktopNK() {
   const hl = stateVal("hl", "");
   // no top bar here: search moves to the rail (Ctrl+K), so the three panes get the full height
-  return `<div class="shell">${sidebar("review", true)}
+  return `<div class="shell">${AMB_CALM}${sidebar("review", true)}
     <div class="main nk-main">
       <div class="nk-rv">
         <section class="nk-q" aria-label="${L("Invoices waiting for review", "فواتير بانتظار المراجعة")}">${queueHeadNK(false)}<div class="pane">${queueNK()}</div></section>
@@ -353,7 +355,7 @@ function reviewMobileNK() {
   const body = tab === "checks" ? `<div class="sec">${checksNK(hl)}</div><div class="sec" style="margin-top:20px"><h3>${L("Fields", "الحقول")}</h3>${fieldsNK()}</div>`
     : tab === "copilot" ? `${copilotNK()}<div class="sec" style="margin-top:20px"><h3>${L("Timeline", "السجل الزمني")}</h3>${timelineBlock()}</div>`
     : paper();
-  return `<div class="m nk-m">
+  return `<div class="m nk-m dashm-amb">${AMB_CALM}
     <header class="m-top"><button class="btn ghost sm" data-drawer>${I("menu", "s")}${L("Queue", "القائمة")} <span class="nk-count">${QN}</span></button>
       <span class="ttl muted small">${L(`1 of ${QN}`, `1 من ${QN}`)}</span>
       <button class="btn ghost sm icon" aria-label="${L("Previous", "السابق")}" disabled>${I("chevL", "s", true)}</button><button class="btn ghost sm icon" aria-label="${L("Next", "التالي")}">${I("chevR", "s", true)}</button></header>
@@ -470,8 +472,8 @@ function reviewEmptyNK(mobile) {
   const card = `<section class="panel card-amb nk-empty enter">${AMB}<span class="mark">${I("check")}</span>
     <h2>${L("The queue is clear", "لا توجد فواتير بانتظار المراجعة")}</h2><p>${L("Nothing is waiting for a person right now.", "لا يوجد حاليًا ما يحتاج إلى مراجعة بشرية.")}</p>
     <button class="btn">${I("dash", "s")}${L("Open the dashboard", "فتح لوحة المتابعة")}</button></section>`;
-  if (mobile) return `<div class="m dashm"><header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">${L("Review queue", "قائمة المراجعة")}</b></header><div class="nk-emptywrap">${card}</div><span></span></div>`;
-  return `<div class="shell">${sidebar("review", true)}<div class="main nk-main"><div class="nk-emptywrap">${card}</div></div></div>`;
+  if (mobile) return `<div class="m dashm">${AMB}<header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">${L("Review queue", "قائمة المراجعة")}</b></header><div class="nk-emptywrap">${card}</div><span></span></div>`;
+  return `<div class="shell">${AMB}${sidebar("review", true)}<div class="main nk-main"><div class="nk-emptywrap">${card}</div></div></div>`;
 }
 /** Settings, Appearance: theme, language and the Reduce motion switch. */
 function settingsNK(mobile) {
@@ -484,8 +486,8 @@ function settingsNK(mobile) {
         "يوقف الضوء المتحرك وعدّ الأرقام والانزلاق. يبقى التمييز ظاهرًا. يتبع إعداد جهازك إلى أن تغيّره.")}</span></div>
         <button class="switch" role="switch" aria-labelledby="rm-l" aria-checked="${motionPref === "reduce"}" data-motion-switch></button></div>
     </section></div>`;
-  if (mobile) return `<div class="m dashm"><header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">invoice-desk</b></header><div class="dash-scroll">${html}</div><span></span></div>`;
-  return `<div class="shell">${sidebar("gear", false)}<div class="main">${topbar(`${I("gear", "s")}<b>${L("Settings", "الإعدادات")}</b>`)}<div class="dash-scroll">${html}</div></div></div>`;
+  if (mobile) return `<div class="m dashm">${AMB}<header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">invoice-desk</b></header><div class="dash-scroll">${html}</div><span></span></div>`;
+  return `<div class="shell">${AMB}${sidebar("gear", false)}<div class="main">${topbar(`${I("gear", "s")}<b>${L("Settings", "الإعدادات")}</b>`)}<div class="dash-scroll">${html}</div></div></div>`;
 }
 
 // ---------- render and behaviour ----------

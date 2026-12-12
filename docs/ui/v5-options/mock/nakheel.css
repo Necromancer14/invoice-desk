@@ -260,6 +260,24 @@
 @keyframes amb-b { from { transform: translate(0, 0) scale(1.05); } to { transform: translate(-12vmax, 10vmax) scale(.95); } }
 @keyframes amb-c { from { transform: translate(0, 0); } to { transform: translate(-10vmax, -8vmax); } }
 .tab-hidden .amb i { animation-play-state: paused; }
+/* review: the same light, behind the panes only (they are opaque), fainter and slower so reading stays calm */
+.amb.calm i { opacity: calc(var(--amb-alpha) * .6); animation-duration: 64s; }
+.dashm-amb { position: relative; }
+.amb.calm .g1 { animation-duration: 76s; } .amb.calm .e2 { animation-duration: 88s; }
+[data-option="nakheel"] .nk-rv, [data-option="nakheel"] .nk-emptywrap, [data-option="nakheel"] .m-body, [data-option="nakheel"] .nk-msum, [data-option="nakheel"] .m-bar { position: relative; z-index: 1; }
+
+/* ---------- buttons: a soft lift and the pointer glow on hover, a quick press, one sheen on primary buttons ---------- */
+[data-option="nakheel"] .btn { position: relative; isolation: isolate; overflow: hidden; transition: transform 160ms var(--ease); }
+[data-option="nakheel"] .btn:hover:not(:disabled) { transform: translateY(-1.5px); }
+[data-option="nakheel"] .btn:active:not(:disabled) { transform: scale(.98); transition-duration: 80ms; }
+[data-option="nakheel"] .btn.primary::after, [data-option="nakheel"] .btn.approve::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; z-index: -1; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / .22), transparent); transform: translateX(-120%); opacity: 0;
+}
+[data-option="nakheel"] .btn.primary:hover::after, [data-option="nakheel"] .btn.approve:hover::after { animation: sheen 900ms ease-out 1 both; }
+@keyframes sheen { 0% { opacity: 1; transform: translateX(-120%); } 100% { opacity: 1; transform: translateX(260%); } }
+/* the focus ring sits outside the button, so overflow never clips it */
+[data-option="nakheel"] .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* welcome card and empty states carry their own light */
 .card-amb { position: relative; overflow: hidden; isolation: isolate; }
@@ -317,8 +335,9 @@
 
 /* ---------- reduced motion: the system setting or the Settings switch ---------- */
 html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-html[data-motion="reduce"] .amb i, html[data-motion="reduce"] .sk::after { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .amb i, .sk::after { animation: none !important; } }
+html[data-motion="reduce"] .amb i, html[data-motion="reduce"] .sk::after, html[data-motion="reduce"] .btn::after { animation: none !important; }
+html[data-motion="reduce"] .btn:hover, html[data-motion="reduce"] .btn:active { transform: none !important; }
+@media (prefers-reduced-motion: reduce) { .amb i, .sk::after, .btn::after { animation: none !important; } .btn:hover, .btn:active { transform: none !important; } }
 /* screenshots: the end state, with the shimmer parked mid-way so it shows */
 .still .sk::after { transform: translateX(10%); }
 .still .spark-w::after { transform: scaleX(0); }

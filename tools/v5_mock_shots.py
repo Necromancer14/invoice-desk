@@ -104,8 +104,13 @@ with sync_playwright() as pw:
                         problems.append(f"reduced motion ({how}): still animating {sorted(set(moving))}")
                     page.emulate_media(reduced_motion="no-preference")
                 page.goto(url(device=device, opt=opt, mode="light", lang="en", screen="review"))
-                if page.locator(".amb").count():
-                    problems.append("review screen: ambient light present, it should stay calm")
+                if page.locator(".amb:not(.calm)").count() or not page.locator(".amb.calm").count():
+                    problems.append("review screen: the ambient light should be the calm one, behind the panes")
+                # nothing on the review screen may show the light through it: every pane is opaque
+                clear = page.evaluate("""() => ['.nk-q', '.nk-doc', '.nk-panel'].filter((s) => {
+                    const c = getComputedStyle(document.querySelector(s)).backgroundColor; return c === 'rgba(0, 0, 0, 0)' || /, 0\\)$/.test(c); })""")
+                if clear:
+                    problems.append(f"review screen: panes not opaque over the light: {clear}")
             if device == "desktop":  # how much room the decision leaves, and how much of the queue shows
                 page.goto(url(still="1", device=device, opt=opt, mode="light", lang="en", screen="review"))
                 page.wait_for_function("document.fonts.status === 'loaded'")
@@ -146,7 +151,13 @@ with sync_playwright() as pw:
         page.locator('[data-check="iban"]').first.click(); page.wait_for_timeout(1500)  # Nakheel: the verdict's link
         page.keyboard.press("Control+k"); page.wait_for_timeout(1300)
         page.keyboard.press("Escape"); page.wait_for_timeout(500)
-        page.keyboard.press("a"); page.wait_for_timeout(1800)
+        if opt == "nakheel":  # buttons: lift and glow on hover, one sheen on Approve, a quick press
+            page.hover(".nk-btns .btn.approve"); page.wait_for_timeout(1100)
+            page.hover('[data-addnote]'); page.wait_for_timeout(500)
+            page.hover(".nk-btns .btn.approve"); page.mouse.down(); page.wait_for_timeout(160); page.mouse.up()
+            page.wait_for_timeout(1800)
+        else:
+            page.keyboard.press("a"); page.wait_for_timeout(1800)
         video = page.video.path()
         ctx.close()
         shutil.move(video, OUT / opt / "motion.webm")
