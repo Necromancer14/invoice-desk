@@ -163,3 +163,162 @@
 [data-option="nakheel"][data-mode="dark"] .hero-fig .num:first-child { background: none; color: var(--text); }
 [data-option="nakheel"] .ok-t, [data-option="nakheel"] .bad-t { color: var(--text); }
 [data-option="nakheel"] .avatar { background: var(--surface2); color: var(--text2); }
+
+/* =====================================================================================================================
+   Revision 3: calmer review panes, an emerald-to-sand ground, emerald-tinted dark, motion placed by purpose.
+   Only transform and opacity animate. Text and the document always sit on an opaque surface; the colours of anything
+   that can sit over the ambient light or the pointer glow are checked at their brightest point (contrast.md).
+   ===================================================================================================================== */
+
+/* ---------- ground: the gradient is the app background only ---------- */
+[data-option="nakheel"] body,
+[data-option="nakheel"] .shell,
+[data-option="nakheel"] .m { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var(--bg-to) 100%) fixed; }
+[data-option="nakheel"] .side, [data-option="nakheel"] .top { background: transparent; }
+[data-option="nakheel"] .main { position: relative; }
+[data-option="nakheel"] .dash-scroll { position: relative; z-index: 1; }
+/* bars sit above the ambient layer, so the light never passes over their text */
+[data-option="nakheel"] .top, [data-option="nakheel"] .m-top, [data-option="nakheel"] .m-nav, [data-option="nakheel"] .side { position: relative; z-index: 2; }
+[data-option="nakheel"] .m.dashm, [data-option="nakheel"] .shell { position: relative; }
+
+/* ---------- review: three surfaces, a gutter between them ---------- */
+.nk-rv { grid-template-columns: 280px minmax(0, 1fr) 420px; gap: 12px; padding: 12px; padding-inline-start: 0; }
+.nk-q, .nk-doc, .nk-panel { border-radius: 16px; min-height: 0; overflow: hidden; }
+.nk-q { background: var(--pane-q); box-shadow: 0 0 0 1px var(--line); }
+.nk-doc { background: var(--pane-doc); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); }
+.nk-panel, [dir="rtl"] .nk-panel { margin: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--nk-float); }
+[data-mode="dark"] .nk-q { box-shadow: 0 0 0 1px rgb(255 255 255 / .04); }
+[data-mode="dark"] .nk-panel { box-shadow: 0 0 0 1px rgb(255 255 255 / .06), var(--nk-float); }
+
+/* queue: more air, smaller second line */
+.nk-qhead { padding: 18px 16px 12px; gap: 12px; }
+.nk-ql { padding: 0 10px 16px; display: grid; gap: 4px; }
+.nk-qi { padding: 10px 12px 10px 14px; gap: 3px; transition: none; }
+.nk-qi .r2 { font-size: 11.5px; }
+[lang="ar"] .nk-qi .r2 { font-size: 12.5px; }
+.nk-qi.on { background: color-mix(in srgb, var(--brand-soft) 75%, var(--pane-q)); box-shadow: inset 0 0 0 1px var(--brand-line); }
+
+/* original: on its tray, a little more margin around the paper */
+.nk-docbar { padding: 12px 14px 10px; }
+.nk-docscroll { padding: 2px 18px 20px; }
+
+/* decision: an emerald-framed area at the top of the panel */
+.nk-decide { margin: 10px 10px 4px; padding: 14px 14px 12px; gap: 12px; border-radius: 13px; background: var(--decide-tint); box-shadow: inset 0 0 0 1px var(--brand-line); }
+.nk-verdict { background: var(--risk-bg); box-shadow: 0 1px 0 rgb(0 0 0 / .02); }
+.nk-split { font-size: 12px; }
+.nk-keys { font-size: 11.5px; }
+[data-option="nakheel"] .tabs { padding: 0 14px; }
+
+/* tab content: more room between rows, quieter secondary text */
+.nk-scroll { padding: 18px 22px 40px; gap: 30px; }
+[data-option="nakheel"] .sec h3 { font-size: 11px; margin-bottom: 8px; }
+.nk-ck { position: relative; padding: 12px; margin: 0 -12px; transition: none; }
+.nk-ck + .nk-ck { margin-top: 8px; }
+.nk-why { font-size: 12.5px; margin-top: 3px; line-height: 1.5; }
+[lang="ar"] .nk-why { font-size: 13.5px; }
+.nk-meta { font-size: 11.5px; margin-top: 8px; }
+.nk-copilot p.muted { font-size: 12.5px; }
+.nk-fields dt { font-size: 11.5px; }
+
+/* ---------- motion on the review screen: calm ---------- */
+/* the panel settles in once; the high-risk check pulses once (opacity of a tint, not a colour change) */
+.nk-panel { animation: nk-settle 420ms var(--ease) both; }
+@keyframes nk-settle { from { opacity: 0; transform: translateY(10px); } }
+.nk-ck.high.pulse { animation: none; }
+.nk-ck.high.pulse::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: color-mix(in srgb, var(--risk-solid) 16%, transparent); opacity: 0; animation: nk-pulse-o 1200ms 300ms ease-out 1; }
+@keyframes nk-pulse-o { 0% { opacity: 1; } 100% { opacity: 0; } }
+/* approve: a short check mark, then the row slides out; the rows below close the gap (moved by transform, see mock.js) */
+.nk-done { position: absolute; inset-inline-end: 12px; top: 50%; width: 26px; height: 26px; margin-top: -13px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: var(--on-brand); animation: nk-done 220ms var(--ease) both; }
+.nk-done .ico { width: 15px; height: 15px; stroke-width: 2.4; }
+@keyframes nk-done { from { opacity: 0; transform: scale(.5); } }
+.nk-qi.out { transition: transform 260ms var(--ease), opacity 260ms ease; transform: translateX(40px); opacity: 0; }
+[dir="rtl"] .nk-qi.out { transform: translateX(-40px); }
+.nk-qi.shift { transition: transform 260ms var(--ease); }
+[data-option="nakheel"] .btn { transition: transform var(--dur) var(--ease); }
+
+/* ---------- the glow that follows the pointer (a fixed-size layer moved with transform) ---------- */
+.glow { position: relative; isolation: isolate; overflow: hidden; }
+.glow::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 240px; height: 240px; margin: -120px 0 0 -120px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px));
+  transition: opacity 320ms ease;
+}
+.glow:hover::before { opacity: var(--glow-alpha); }
+.glow.soft:hover::before { opacity: calc(var(--glow-alpha) * .6); }
+.btn.glow::before { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+.btn.primary.glow::before, .btn.approve.glow::before { background: radial-gradient(closest-side, #FFFFFF, transparent); }
+
+/* ---------- ambient light: dashboard, welcome card, empty states, loading. Never on the review screen ---------- */
+.amb { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.amb i { position: absolute; border-radius: 50%; opacity: var(--amb-alpha); will-change: transform; animation: amb-a 38s ease-in-out infinite alternate; }
+.amb .e1 { width: 62vmax; height: 62vmax; left: -18vmax; top: -30vmax; background: radial-gradient(closest-side, var(--amb-e), transparent); }
+.amb .g1 { width: 48vmax; height: 48vmax; right: -14vmax; top: 10vmax; background: radial-gradient(closest-side, var(--amb-g), transparent); animation-name: amb-b; animation-duration: 46s; }
+.amb .e2 { width: 40vmax; height: 40vmax; left: 30%; bottom: -26vmax; background: radial-gradient(closest-side, var(--amb-e), transparent); animation-name: amb-c; animation-duration: 54s; }
+.card-amb .amb i { width: 520px; height: 520px; }
+.card-amb .amb .e1 { left: -180px; top: -260px; } .card-amb .amb .g1 { right: -200px; top: -120px; } .card-amb .amb .e2 { left: 40%; bottom: -320px; }
+@keyframes amb-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(14vmax, 8vmax) scale(1.08); } }
+@keyframes amb-b { from { transform: translate(0, 0) scale(1.05); } to { transform: translate(-12vmax, 10vmax) scale(.95); } }
+@keyframes amb-c { from { transform: translate(0, 0); } to { transform: translate(-10vmax, -8vmax); } }
+.tab-hidden .amb i { animation-play-state: paused; }
+
+/* welcome card and empty states carry their own light */
+.card-amb { position: relative; overflow: hidden; isolation: isolate; }
+.card-amb > :not(.amb) { position: relative; z-index: 1; }
+.nk-welcome { padding: 28px 30px; display: grid; gap: 14px; max-width: 780px; }
+.nk-welcome h2 { margin: 0; font-family: var(--f-display); font-weight: var(--display-w); font-size: 24px; letter-spacing: var(--track); }
+.nk-welcome p { margin: 0; color: var(--text2); line-height: 1.65; max-width: 66ch; }
+.nk-welcome .row { flex-wrap: wrap; gap: 10px; }
+.nk-empty { margin: auto; width: min(520px, 100%); padding: 40px 32px; text-align: center; display: grid; justify-items: center; gap: 10px; }
+.nk-empty h2 { margin: 0; font-size: 20px; }
+.nk-empty p { margin: 0 0 8px; color: var(--text2); }
+.nk-empty .mark { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); }
+.nk-emptywrap { display: grid; padding: 24px; min-height: 0; }
+
+/* sparklines draw in: a surface-coloured cover shrinks away (transform), the line is never re-laid */
+.spark-w { display: block; position: relative; overflow: hidden; margin: 4px -18px 0; }
+.spark-w .spark { margin: 0 !important; width: 100% !important; }
+.m .spark-w { margin: 2px -14px 0; }
+.spark-w::after { content: ""; position: absolute; inset: 0; background: var(--surface); transform-origin: right; transform: scaleX(0); animation: wipe 900ms 250ms cubic-bezier(.4, 0, .2, 1) both; }
+[dir="rtl"] .spark-w::after { transform-origin: left; }
+@keyframes wipe { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* loading: skeletons with a shimmer that slides across (transform) */
+.sk { display: block; position: relative; overflow: hidden; border-radius: 7px; background: color-mix(in srgb, var(--text) 7%, var(--surface)); }
+.sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); animation: shimmer 1.5s ease-in-out infinite;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 70%, transparent), transparent); }
+[dir="rtl"] .sk::after { animation-name: shimmer-rtl; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@keyframes shimmer-rtl { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+.sk-page .sk.on-bg { background: color-mix(in srgb, var(--text) 8%, transparent); }
+
+/* ---------- settings: appearance ---------- */
+.nk-set { max-width: 760px; margin: 0 auto; padding: 28px 32px 48px; display: grid; gap: 18px; }
+.nk-set h1 { margin: 0; font-family: var(--f-display); font-weight: var(--display-w); font-size: 26px; }
+.nk-set .panel { padding: 6px 22px; }
+.nk-setrow { display: flex; align-items: center; gap: 18px; padding: 16px 0; }
+.nk-setrow + .nk-setrow { border-top: 1px solid var(--line); }
+.nk-setrow .grow b { display: block; font-weight: 600; }
+.nk-setrow .grow span { color: var(--muted); font-size: 13px; }
+.switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface2); padding: 0; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text2); transition: transform 200ms var(--ease); }
+.switch[aria-checked="true"] { background: var(--brand); border-color: var(--brand); }
+.switch[aria-checked="true"]::after { background: var(--on-brand); transform: translateX(18px); }
+[dir="rtl"] .switch::after { left: auto; right: 3px; }
+[dir="rtl"] .switch[aria-checked="true"]::after { transform: translateX(-18px); }
+
+/* ---------- mobile: text and the document on the queue surface, never on the gradient ---------- */
+.nk-m .m-body { background: var(--pane-q); }
+.nk-m .m-tabs { background: var(--pane-q); }
+.nk-m .nk-ck { margin: 0 -4px; }
+.nk-m .nk-ck + .nk-ck { margin-top: 6px; }
+.nk-msum { gap: 12px; padding: 12px 16px 16px; }
+.nk-drawer { background: var(--pane-q); }
+.m .nk-set { padding: 18px 14px 28px; }
+
+/* ---------- reduced motion: the system setting or the Settings switch ---------- */
+html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+html[data-motion="reduce"] .amb i, html[data-motion="reduce"] .sk::after { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .amb i, .sk::after { animation: none !important; } }
+/* screenshots: the end state, with the shimmer parked mid-way so it shows */
+.still .sk::after { transform: translateX(10%); }
+.still .spark-w::after { transform: scaleX(0); }

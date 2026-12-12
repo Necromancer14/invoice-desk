@@ -56,21 +56,22 @@ const NOTES = {
       "Clicking a check glides the original to the spot; the highlight scales in from 106%.", "Approve: the row slides out and collapses, the next invoice opens, Undo for 8 s.", "Reduced motion: instant, highlight kept."],
   },
   nakheel: {
-    tag: "Option 3 · the showcase · revision 2",
-    type: ["Bahnschrift here as a stand-in for an open DIN-style face (would need a download, so only with your go-ahead) for figures: condensed, tabular, 42 px totals, 84 px hero.",
+    tag: "Option 3 · the showcase · revision 3",
+    type: ["Bahnschrift here as a stand-in for an open DIN-style face for figures (Barlow Condensed or similar in the build): condensed, tabular, 42 px totals, 84 px hero.",
       "IBM Plex Sans Arabic for Arabic, Plex Sans for body text. The verdict is set in 15 px medium: the first thing read on the panel.",
-      "Depth from three planes only: page, floating panel, paper. Panels have no borders in light mode, a 1 px hairline in dark.",
-      "Glass only on the command bar backdrop and the mobile bars; text always on opaque surfaces."],
-    motion: ["260 ms with a slight overshoot: the panel content arrives 8 px up with a 40 ms stagger.", "The total counts up once over 650 ms.",
-      "The high-risk check pulses once in a coral tint when the invoice opens; others stay still.", "Show on invoice (in the verdict or on a check): the original glides to the spot, the page dims slightly, a gold ring and label draw around the IBAN line, QR code or total.",
-      "Approve: the row slides out and collapses, the next invoice slides in, Undo for 8 s. Reject or Add note reveals the note.", "Reduced motion: instant, highlight kept."],
-    changes: ["One accent: emerald only for Approve, the primary button and selection. The pink is gone; deep coral is the single high-risk colour.",
-      "Status is quiet: Needs review is a small dot and muted text; sends to review is muted text; severity is a dot, not a pill. Gold only rings the invoice.",
-      "The verdict leads the panel: one plain sentence from the most important failed check, with Show on invoice.",
-      "Compact decision: 42 px total with subtotal, VAT and due date on one line; 44 px buttons; the note hidden until Reject or Add note; shortcuts on one line.",
-      "Fewer borders: page-coloured chrome, one floating panel, checks as rows, copilot and fields without boxes.",
-      "The original fills its pane (scaled to fit, about 112% at 1440 wide) instead of sitting in a grey margin; queue rows are two lines, so all 9 show.",
-      "Dashboard: neutral charts and sparklines, amber kept for what waits, tiles merged into one strip; light mode is the default view."],
+      "Review in three surfaces on the app background: the queue on a near-white card, the original on a slightly deeper tray, the decision panel white with a 1 px hairline and a soft shadow.",
+      "The emerald-to-sand gradient is the app background only. Text and the document always sit on opaque surfaces."],
+    motion: ["Dashboard, welcome card, empty states, loading: emerald and gold light drifting slowly (38 to 54 s cycles) at 8% opacity; a glow follows the pointer over tiles, cards and buttons; sparklines draw in; figures count up once; skeletons shimmer while loading.",
+      "Review stays calm: no ambient light. The panel settles in once, the high-risk check pulses once, Show on invoice draws the gold ring, rows and buttons get a soft hover glow.",
+      "Approve: a check mark draws on the row (220 ms), the row slides out, the rows below glide up into the gap, Undo for 8 s.",
+      "Only transform and opacity animate. Ambient light rests while the tab is hidden.",
+      "Reduced motion (device setting or the Settings switch): no drift, shimmer, count-up or slide; the highlight still appears."],
+    changes: ["Review, light: three separate surfaces with a 12 px gutter, more padding, secondary text half a pixel smaller, 8 px between check rows. Verdict-first layout unchanged.",
+      "A very soft emerald-to-sand gradient behind the panes; a faint emerald tint on the selected queue row and a faint emerald frame around the decision area.",
+      "Dark: surfaces tinted deep emerald instead of neutral black; every pair re-checked for AA.",
+      "Motion placed by purpose: ambient light and pointer glow where you look around (dashboard, welcome, empty, loading), calm where you decide (review).",
+      "New states for the build: welcome card, loading skeletons, empty queue, and Settings with a Reduce motion switch.",
+      "Contrast is checked for text over the ambient light and the pointer glow at their brightest point, not only on flat surfaces."],
   },
 };
 const n = NOTES[opt], img = (f) => `../${opt}/${f}.png`;
@@ -86,6 +87,8 @@ fetch("../tokens.json").then((r) => r.json()).then((T) => {
     <div class="b-row">${frame(`review-desktop-${mode}-en`, "Review, desktop 1440: the page never scrolls. Queue, original and panel scroll on their own. Decision sits next to the total; the failed IBAN check is pointing at the IBAN line on the original.")}</div>
     <div class="b-row b-2">${frame(`review-desktop-${mode}-ar`, "Arabic, right to left. The original stays left to right, as the document is.")}${frame(`review-desktop-${mode === "dark" ? "light" : "dark"}-en`, `The same screen in ${mode === "dark" ? "light" : "dark"} mode.`)}</div>
     <div class="b-row b-2">${frame(`dashboard-desktop-${mode}-en`, "Dashboard: greeting and the one sentence that matters, period controls on the same line at desktop width.")}${frame(`dashboard-desktop-cmdk-${mode}-en`, "Ctrl+K command bar: jump to a page, an invoice or an action.")}</div>
+    ${opt === "nakheel" ? `<div class="b-row b-2">${frame("dashboard-desktop-welcome-light-en", "Welcome card on an empty database: the slow emerald and gold light lives inside the card.")}${frame("dashboard-desktop-loading-light-en", "Loading: the same layout in skeletons with a shimmer.")}</div>
+    <div class="b-row b-2">${frame("dashboard-desktop-dark-en", "Dashboard, dark: surfaces tinted deep emerald.")}${frame("settings-desktop-light-en", "Settings, Appearance: light by default, dark one click away, and a Reduce motion switch.")}</div>` : ""}
     <div class="b-phones">
       ${frame(`review-mobile-${mode}-en`, "Mobile review: Document tab, highlight kept, sticky Approve and Reject.")}
       ${frame(`review-mobile-checks-${mode}-en`, "Checks tab.")}
@@ -102,7 +105,7 @@ fetch("../tokens.json").then((r) => r.json()).then((T) => {
         <div>Invoices the rules could not settle on their own. <span lang="ar">فواتير لم تتمكن القواعد من البت فيها تلقائيًا.</span></div>
       </div>
     </div>
-    ${n.changes ? `<div class="b-card"><h2>What changed in revision 2</h2><ul>${n.changes.map((x) => `<li>${x}</li>`).join("")}</ul></div>` : ""}
+    ${n.changes ? `<div class="b-card"><h2>What changed in revision 3</h2><ul>${n.changes.map((x) => `<li>${x}</li>`).join("")}</ul></div>` : ""}
     <div class="b-row b-2"><div class="b-card"><h2>Type and depth</h2><ul>${n.type.map((x) => `<li>${x}</li>`).join("")}</ul></div>
       <div class="b-card"><h2>Motion (see motion.webm)</h2><ul>${n.motion.map((x) => `<li>${x}</li>`).join("")}</ul></div></div>`;
   document.body.dataset.ready = "1";

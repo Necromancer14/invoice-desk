@@ -1,6 +1,7 @@
 // v5 design options: renders one static mock screen from URL parameters. Sample data only; not part of the app.
 //   ?opt=ledger|harbor|nakheel &mode=light|dark &lang=en|ar &screen=review|dashboard &device=desktop|mobile
 //   &state=hl:iban|hl:total|hl:po|hl:qr , cmdk , drawer , tab:document|checks|copilot   &still=1 (end state, for screenshots)
+//   Nakheel revision 3 adds: &screen=settings , &state=welcome|loading (dashboard) , &state=empty (review) , &motion=reduce
 const P = new URLSearchParams(location.search);
 const opt = P.get("opt") || "nakheel", mode = P.get("mode") || "light", lang = P.get("lang") || "en";
 const screen = P.get("screen") || "review", device = P.get("device") || "desktop", still = P.get("still") === "1";
@@ -11,7 +12,13 @@ Object.assign(root.dataset, { option: opt, mode, device });
 root.lang = lang; root.dir = lang === "ar" ? "rtl" : "ltr";
 if (still) root.classList.add("still");
 const L = (en, ar) => (lang === "ar" ? ar : en);
-const reduced = still || matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Reduce motion: the device setting, or the Settings switch (remembered per browser; ?motion=reduce forces it).
+const motionPref = P.get("motion") || localStorage.getItem("v5-motion") || "";
+if (motionPref === "reduce") root.dataset.motion = "reduce";
+const reduced = still || motionPref === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Ambient light rests while the tab is hidden.
+document.addEventListener("visibilitychange", () => root.classList.toggle("tab-hidden", document.hidden));
+const AMB = `<div class="amb" aria-hidden="true"><i class="e1"></i><i class="g1"></i><i class="e2"></i></div>`;
 
 // ---------- icons ----------
 const PATHS = {
@@ -398,7 +405,7 @@ function dashboard(mobile) {
         ${mobile ? "" : `<button class="btn primary">${I("upload", "s")}${L("Upload invoices", "رفع الفواتير")}</button>`}</div>
     </div>
     <div class="tiles">${tiles.map(([l, v, u, [d, dt], sp], i) => `<div class="panel tile enter d${i + 1}"><span class="lbl">${l}</span><div class="val" dir="ltr">${v}${u ? `<small>${u}</small>` : ""}</div>
-      <div class="row"><span class="delta ${d}">${dt}</span>${mobile ? "" : `<span class="muted small">${L("vs previous 7 days", "مقارنة بالأيام السبعة السابقة")}</span>`}</div>${spark(sp)}</div>`).join("")}</div>
+      <div class="row"><span class="delta ${d}">${dt}</span>${mobile ? "" : `<span class="muted small">${L("vs previous 7 days", "مقارنة بالأيام السبعة السابقة")}</span>`}</div>${NK ? `<span class="spark-w">${spark(sp)}</span>` : spark(sp)}</div>`).join("")}</div>
     <section class="panel hero enter d2">
       <div class="hero-big"><div class="eyebrow">${L("Straight-through rate", "نسبة الإنجاز التلقائي")}</div><div class="hero-fig" dir="ltr">${n(45, 0)}<span class="num pct">%</span></div>
         <p>${L("of invoices cleared without a person", "من الفواتير أُنجزت دون تدخل بشري")} <span class="delta up">↑ ${L("2 pts", "نقطتان")}</span></p>
@@ -422,27 +429,98 @@ function dashboard(mobile) {
       <div class="bars">${[[L("VAT is 15% of subtotal", "الضريبة 15% من المجموع"), 4], [L("Total above 50,000 needs a second look", "الإجمالي أعلى من 50,000"), 3], [L("IBAN matches the vendor master", "الآيبان مطابق لسجل الموردين"), 2], [L("Currency is SAR", "العملة ريال سعودي"), 2]]
         .map(([t, c]) => `<div class="bar"><span>${t}</span><span class="t"><i style="width:${(c / 4) * 100}%"></i></span><b class="num">${c}</b></div>`).join("")}</div></section>
   </div>`;
+  const body = NK && state.has("welcome") ? welcomeNK(mobile) : NK && state.has("loading") ? loadingNK(mobile) : html;
+  const amb = NK ? AMB : "";
   if (mobile) {
-    return `<div class="m dashm"><header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">invoice-desk</b><button class="btn ghost sm icon" data-open-cmdk aria-label="${L("Search", "بحث")}">${I("search")}</button><span class="avatar">NA</span></header>
-      <div class="dash-scroll">${html}</div>
+    return `<div class="m dashm">${amb}<header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">invoice-desk</b><button class="btn ghost sm icon" data-open-cmdk aria-label="${L("Search", "بحث")}">${I("search")}</button><span class="avatar">NA</span></header>
+      <div class="dash-scroll">${body}</div>
       <nav class="m-nav">${[["dash", L("Home", "الرئيسية"), "on"], ["review", L("Review", "المراجعة"), "", QN], ["upload", L("Upload", "رفع"), "up"], ["runs", L("Runs", "العمليات")], ["more", L("More", "المزيد")]]
         .map(([ic, t, c, k]) => `<a href="#" class="${c || ""}">${I(ic)}<span>${t}</span>${k ? `<span class="count">${k}</span>` : ""}</a>`).join("")}</nav></div>`;
   }
-  return `<div class="shell">${sidebar("dash", false)}<div class="main">${topbar(`${I("dash", "s")}<b>${L("Dashboard", "لوحة المتابعة")}</b>`)}<div class="dash-scroll">${html}</div></div></div>`;
+  return `<div class="shell">${amb}${sidebar("dash", false)}<div class="main">${topbar(`${I("dash", "s")}<b>${L("Dashboard", "لوحة المتابعة")}</b>`)}<div class="dash-scroll">${body}</div></div></div>`;
+}
+
+// ---------- Nakheel revision 3: welcome card, loading, empty queue, settings ----------
+const greetHead = () => `<div class="grow"><div class="eyebrow">${L("Friday 11 December", "الجمعة 11 ديسمبر")}</div><h1>${L("Good evening, Noura", "مساء الخير، نورة")}</h1>`;
+/** First visit on an empty database: the welcome card, with its own slow light. */
+function welcomeNK(mobile) {
+  return `<div class="dash">
+    <div class="greet enter">${greetHead()}</div></div>
+    <section class="panel card-amb nk-welcome enter d1">${AMB}
+      <h2>${L("Welcome to invoice-desk", "مرحبًا بك في invoice-desk")}</h2>
+      <p>${L("invoice-desk reads Saudi e-invoices, checks them against rules you control, and approves, rejects or sends each one to a person. Load a set of sample invoices to see it work, or try an AI model with your own key.",
+        "يقرأ invoice-desk الفواتير الإلكترونية السعودية ويفحصها وفق قواعد تتحكم بها، ثم يعتمد كل فاتورة أو يرفضها أو يحيلها إلى شخص. حمّل مجموعة من الفواتير النموذجية لترى كيف يعمل، أو جرّب نموذج ذكاء اصطناعي بمفتاحك الخاص.")}</p>
+      <div class="row"><button class="btn primary">${I("upload", "s")}${L("Load sample invoices", "تحميل فواتير نموذجية")}</button><button class="btn">${L("Try with your own AI key", "جرّب بمفتاح الذكاء الاصطناعي الخاص بك")}</button></div>
+      <p class="muted small">${L("Sample invoices in English and Arabic, dated over the last 30 days and read by the built-in reader. No key needed.",
+        "فواتير نموذجية بالعربية والإنجليزية، مؤرخة على مدى آخر 30 يومًا ويقرؤها القارئ المدمج. لا حاجة إلى مفتاح.")}</p>
+    </section>
+  </div>`;
+}
+/** While the figures load: the same layout in skeletons, with a shimmer. */
+function loadingNK(mobile) {
+  const sk = (w, h, cls = "") => `<span class="sk ${cls}" style="width:${w};height:${h}px"></span>`;
+  return `<div class="dash sk-page" aria-busy="true" aria-label="${L("Loading…", "جارٍ التحميل…")}">
+    <div class="greet">${greetHead()}<div style="display:grid;gap:8px;margin-top:4px">${sk(mobile ? "90%" : "460px", 16, "on-bg")}</div></div></div>
+    <div class="tiles">${[1, 2, 3, 4].map(() => `<div class="panel tile" style="padding-bottom:16px">${sk("55%", 12)}${sk("45%", 30)}${sk("70%", 12)}${sk("100%", 34)}</div>`).join("")}</div>
+    <section class="panel hero"><div style="display:grid;gap:12px">${sk("60%", 12)}${sk("50%", 70)}${sk("80%", 14)}</div><div style="display:grid;gap:12px">${sk("100%", 30)}${sk("100%", mobile ? 120 : 190)}</div></section>
+  </div>`;
+}
+/** The review queue with nothing in it: the one place on that screen where the light moves. */
+function reviewEmptyNK(mobile) {
+  const card = `<section class="panel card-amb nk-empty enter">${AMB}<span class="mark">${I("check")}</span>
+    <h2>${L("The queue is clear", "لا توجد فواتير بانتظار المراجعة")}</h2><p>${L("Nothing is waiting for a person right now.", "لا يوجد حاليًا ما يحتاج إلى مراجعة بشرية.")}</p>
+    <button class="btn">${I("dash", "s")}${L("Open the dashboard", "فتح لوحة المتابعة")}</button></section>`;
+  if (mobile) return `<div class="m dashm"><header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">${L("Review queue", "قائمة المراجعة")}</b></header><div class="nk-emptywrap">${card}</div><span></span></div>`;
+  return `<div class="shell">${sidebar("review", true)}<div class="main nk-main"><div class="nk-emptywrap">${card}</div></div></div>`;
+}
+/** Settings, Appearance: theme, language and the Reduce motion switch. */
+function settingsNK(mobile) {
+  const seg = (items, on) => `<div class="seg" role="group">${items.map((x, i) => `<button aria-pressed="${i === on}">${x}</button>`).join("")}</div>`;
+  const html = `<div class="nk-set"><h1>${L("Settings", "الإعدادات")}</h1>
+    <section class="panel" aria-label="${L("Appearance", "المظهر العام")}"><div class="p-head" style="padding:16px 0 4px"><h2>${L("Appearance", "المظهر العام")}</h2></div>
+      <div class="nk-setrow"><div class="grow"><b>${L("Theme", "المظهر")}</b><span>${L("Light is the default. Your choice is remembered on this browser.", "الفاتح هو الافتراضي. يُحفظ اختيارك في هذا المتصفح.")}</span></div>${seg([L("Light", "فاتح"), L("Dark", "داكن")], mode === "dark" ? 1 : 0)}</div>
+      <div class="nk-setrow"><div class="grow"><b>${L("Language", "اللغة")}</b><span>${L("Arabic switches the whole portal to right to left.", "العربية تحوّل البوابة كلها من اليمين إلى اليسار.")}</span></div>${seg(["English", "العربية"], lang === "ar" ? 1 : 0)}</div>
+      <div class="nk-setrow"><div class="grow"><b id="rm-l">${L("Reduce motion", "تقليل الحركة")}</b><span>${L("Turns off the moving light, count-ups and slides. Highlights still appear. Follows your device setting until you change it.",
+        "يوقف الضوء المتحرك وعدّ الأرقام والانزلاق. يبقى التمييز ظاهرًا. يتبع إعداد جهازك إلى أن تغيّره.")}</span></div>
+        <button class="switch" role="switch" aria-labelledby="rm-l" aria-checked="${motionPref === "reduce"}" data-motion-switch></button></div>
+    </section></div>`;
+  if (mobile) return `<div class="m dashm"><header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">invoice-desk</b></header><div class="dash-scroll">${html}</div><span></span></div>`;
+  return `<div class="shell">${sidebar("gear", false)}<div class="main">${topbar(`${I("gear", "s")}<b>${L("Settings", "الإعدادات")}</b>`)}<div class="dash-scroll">${html}</div></div></div>`;
 }
 
 // ---------- render and behaviour ----------
 const app = document.getElementById("app");
-app.innerHTML = screen === "dashboard" ? dashboard(device === "mobile")
-  : device === "mobile" ? (NK ? reviewMobileNK() : reviewMobile()) : (NK ? reviewDesktopNK() : reviewDesktop());
+const mob = device === "mobile";
+app.innerHTML = screen === "dashboard" ? dashboard(mob)
+  : NK && screen === "settings" ? settingsNK(mob)
+  : NK && state.has("empty") ? reviewEmptyNK(mob)
+  : mob ? (NK ? reviewMobileNK() : reviewMobile()) : (NK ? reviewDesktopNK() : reviewDesktop());
 
 /** Nakheel v2: the original fills the width of its pane instead of sitting in a grey margin. */
 function fitPaper() {
   const p = document.querySelector(".paper"), sc = document.getElementById("docScroll");
   if (!NK || !p || !sc) return;
-  p.style.zoom = String(Math.min(1.5, (sc.clientWidth - 24) / 576));
+  p.style.zoom = String(Math.min(1.5, (sc.clientWidth - 36) / 576));
 }
 fitPaper();
+
+// Nakheel revision 3: a glow follows the pointer over tiles, cards and buttons; on the review screen it is softer.
+if (NK) {
+  const calm = screen === "review" && !state.has("empty");
+  document.querySelectorAll(calm ? ".nk-qi, .nk-ck, .btn" : ".tile, .panel, .btn").forEach((el) => el.classList.add("glow", ...(calm ? ["soft"] : [])));
+  document.addEventListener("pointermove", (e) => {
+    const el = e.target.closest?.(".glow"); if (!el) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--gx", `${e.clientX - r.left}px`); el.style.setProperty("--gy", `${e.clientY - r.top}px`);
+  });
+  document.addEventListener("click", (e) => {
+    const sw = e.target.closest("[data-motion-switch]"); if (!sw) return;
+    const on = sw.getAttribute("aria-checked") !== "true";
+    sw.setAttribute("aria-checked", String(on));
+    localStorage.setItem("v5-motion", on ? "reduce" : "full");
+    if (on) root.dataset.motion = "reduce"; else delete root.dataset.motion;
+  });
+}
 if (state.has("cmdk")) app.insertAdjacentHTML("beforeend", cmdk());
 
 /** Draw the highlight around the place on the original that a check refers to. */
@@ -483,10 +561,24 @@ document.addEventListener("keydown", (e) => {
 function approve() {
   const row = document.querySelector(".q-item.on, .nk-qi.on");
   const done = () => { row?.remove(); document.querySelector(".q-item, .nk-qi")?.classList.add("on"); };
-  if (row && !reduced) { row.style.height = row.offsetHeight + "px"; row.classList.add("leaving"); setTimeout(done, 300); } else done();
+  if (NK && row && !reduced) approveNK(row, done);
+  else if (row && !reduced) { row.style.height = row.offsetHeight + "px"; row.classList.add("leaving"); setTimeout(done, 300); } else done();
   document.querySelector(".toast")?.remove();
   app.insertAdjacentHTML("beforeend", `<div class="toast" role="status">${I("check", "s")}${L("Approved Sahara Fleet Rentals", "اعتُمدت Sahara Fleet Rentals")}<button>${L("Undo", "تراجع")}</button></div>`);
   setTimeout(() => document.querySelector(".toast")?.remove(), 8000);
+}
+/** Nakheel revision 3, transform and opacity only: a check mark draws on the row, the row slides out, then the rows
+ *  below start where they were and glide up into the gap (measured first, so nothing animates height). */
+function approveNK(row, done) {
+  row.insertAdjacentHTML("beforeend", `<span class="nk-done" aria-hidden="true">${I("check")}</span>`);
+  setTimeout(() => row.classList.add("out"), 380);
+  setTimeout(() => {
+    const below = [...row.parentElement.children].filter((r) => r !== row && r.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING);
+    const before = new Map(below.map((r) => [r, r.getBoundingClientRect().top]));
+    done();
+    below.forEach((r) => { r.classList.remove("shift"); r.style.transform = `translateY(${before.get(r) - r.getBoundingClientRect().top}px)`; });
+    requestAnimationFrame(() => requestAnimationFrame(() => below.forEach((r) => { r.classList.add("shift"); r.style.transform = ""; })));
+  }, 660);
 }
 // Figures count up once on arrival, with tabular digits so the width never jumps.
 if (!reduced) document.querySelectorAll("[data-count]").forEach((el) => {

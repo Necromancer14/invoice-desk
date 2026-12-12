@@ -55,6 +55,29 @@ PAIRS = [
     ("badSolid", "surface", UI, "chart fill: rejected"),
     ("riskSolid", "surface", UI, "chart fill: high risk"),
 ]
+# Pairs for tokens only some options have (Nakheel revision 3: one surface per review pane, the app gradient).
+EXTRA = [
+    ("text", "paneQ", TEXT, "queue text on the queue pane"),
+    ("muted", "paneQ", TEXT, "muted text on the queue pane"),
+    ("risk", "paneQ", TEXT, "High risk text on the queue pane"),
+    ("muted", "paneDoc", TEXT, "muted text on the document tray"),
+    ("text2", "paneDoc", TEXT, "secondary text on the document tray"),
+    ("lineStrong", "paneDoc", UI, "control borders on the document tray"),
+    ("text", "decideTint", TEXT, "text in the decision area"),
+    ("muted", "decideTint", TEXT, "muted text in the decision area"),
+    ("text", "riskBg", TEXT, "verdict text"),
+    ("text2", "bgFrom", UI, "rail icons on the gradient, emerald end"),
+    ("text2", "bgTo", UI, "rail icons on the gradient, sand end"),
+    ("focus", "bgFrom", UI, "focus ring on the gradient"),
+]
+# Text that can sit over the ambient light (dashboard, welcome card, empty states): checked against the page colour at
+# the brightest point of each light, which is the light's colour laid over the page at ambAlpha.
+AMBIENT_TEXT = [("text", TEXT), ("text2", TEXT), ("muted", TEXT), ("risk", TEXT), ("lineStrong", UI)]
+
+
+def blend(fg: str, bg: str, alpha: float) -> str:
+    f, b = fg.lstrip("#"), bg.lstrip("#")
+    return "#" + "".join(f"{round(int(f[i:i + 2], 16) * alpha + int(b[i:i + 2], 16) * (1 - alpha)):02X}" for i in (0, 2, 4))
 
 
 def lum(hex_: str) -> float:
@@ -87,11 +110,23 @@ def main() -> int:
     for key, opt in tokens.items():
         md += [f"## {opt['name']}", "", opt["feel"], "",
                "| Pair | Use | Light | Dark |", "|---|---|---|---|"]
-        for fg, bg, need, what in PAIRS:
+        rows = [(fg, bg, need, what, None) for fg, bg, need, what in PAIRS]
+        rows += [(fg, bg, need, what, None) for fg, bg, need, what in EXTRA if bg in opt["light"]]
+        if "ambE" in opt["light"]:
+            for light, name in (("ambE", "emerald"), ("ambG", "gold")):
+                for end in ("bgFrom", "bgTo", "surface"):  # surface: the light inside the welcome card
+                    for fg, need in AMBIENT_TEXT:
+                        rows.append((fg, f"{end}+{light}", need, f"over the {name} ambient light at its brightest", (light, end)))
+        if "glowAlpha" in opt["light"]:  # the glow that follows the pointer: emerald on cards, white on filled buttons
+            rows += [(fg, "surface+glow", need, "under the pointer glow at its brightest", ("brand", "surface", "glowAlpha")) for fg, need in AMBIENT_TEXT]
+            rows += [("onBrand", "brand+white glow", TEXT, "primary button under the pointer glow", ("#FFFFFF", "brand", "glowAlpha"))]
+        for fg, bg, need, what, amb in rows:
             cells = []
             for mode in ("light", "dark"):
                 t = opt[mode]
-                r = ratio(t[fg], t[bg])
+                pick = lambda k: k if k.startswith("#") else t[k]  # noqa: E731
+                back = blend(pick(amb[0]), pick(amb[1]), float(t[amb[2] if len(amb) > 2 else "ambAlpha"])) if amb else t[bg]
+                r = ratio(t[fg], back)
                 ok = r >= need
                 if not ok:
                     failures += 1

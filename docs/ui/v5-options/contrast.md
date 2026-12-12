@@ -46,6 +46,7 @@ Warm paper and deep teal ink: the quiet confidence of a well-kept book of accoun
 | `warnSolid` on `surface` | chart fill: review (needs 3.0) | 3.82 | 7.51 |
 | `badSolid` on `surface` | chart fill: rejected (needs 3.0) | 6.64 | 5.90 |
 | `riskSolid` on `surface` | chart fill: high risk (needs 3.0) | 9.54 | 5.95 |
+| `text` on `riskBg` | verdict text (needs 4.5) | 14.21 | 13.84 |
 
 ## Harbor
 
@@ -90,47 +91,96 @@ Cool slate and deep navy, light numerals on clean white: the composure of a priv
 | `warnSolid` on `surface` | chart fill: review (needs 3.0) | 3.87 | 7.45 |
 | `badSolid` on `surface` | chart fill: rejected (needs 3.0) | 5.87 | 5.88 |
 | `riskSolid` on `surface` | chart fill: high risk (needs 3.0) | 8.02 | 5.81 |
+| `text` on `riskBg` | verdict text (needs 4.5) | 15.11 | 13.76 |
 
 ## Nakheel (showcase)
 
-Quiet neutrals, one emerald for action and selection, one deep coral for risk, and gold only where the invoice is pointed at: a statement, not a dashboard.
+Quiet neutrals on a soft emerald-to-sand ground, one emerald for action and selection, one deep coral for risk, and gold only where the invoice is pointed at: a statement, not a dashboard.
 
 | Pair | Use | Light | Dark |
 |---|---|---|---|
-| `text` on `bg` | body text on the page (needs 4.5) | 16.80 | 17.87 |
-| `text` on `surface` | body text on a panel (needs 4.5) | 18.51 | 16.75 |
-| `text` on `raised` | text on a raised layer (menus, command bar) (needs 4.5) | 18.51 | 14.80 |
-| `text2` on `surface` | secondary text on a panel (needs 4.5) | 9.92 | 11.45 |
-| `muted` on `bg` | muted text on the page (needs 4.5) | 5.40 | 7.24 |
-| `muted` on `surface` | muted text on a panel (needs 4.5) | 5.95 | 6.79 |
-| `muted` on `surface2` | muted text on a sunken row (needs 4.5) | 5.59 | 6.44 |
-| `muted` on `raised` | muted text on a raised layer (needs 4.5) | 5.95 | 6.00 |
-| `brand` on `surface` | link text (needs 4.5) | 7.68 | 9.72 |
-| `brandInk` on `brandSoft` | selected item text (needs 4.5) | 8.16 | 10.80 |
+| `text` on `bg` | body text on the page (needs 4.5) | 16.61 | 17.40 |
+| `text` on `surface` | body text on a panel (needs 4.5) | 18.51 | 16.37 |
+| `text` on `raised` | text on a raised layer (menus, command bar) (needs 4.5) | 18.51 | 14.10 |
+| `text2` on `surface` | secondary text on a panel (needs 4.5) | 9.92 | 11.26 |
+| `muted` on `bg` | muted text on the page (needs 4.5) | 5.34 | 7.32 |
+| `muted` on `surface` | muted text on a panel (needs 4.5) | 5.95 | 6.88 |
+| `muted` on `surface2` | muted text on a sunken row (needs 4.5) | 5.54 | 6.39 |
+| `muted` on `raised` | muted text on a raised layer (needs 4.5) | 5.95 | 5.93 |
+| `brand` on `surface` | link text (needs 4.5) | 7.68 | 9.45 |
+| `brandInk` on `brandSoft` | selected item text (needs 4.5) | 8.16 | 9.67 |
 | `onBrand` on `brand` | primary button (needs 4.5) | 7.68 | 9.84 |
 | `onBrand` on `brandHover` | primary button, hover (needs 4.5) | 10.29 | 11.48 |
-| `accent` on `surface` | accent text (needs 4.5) | 5.40 | 9.45 |
+| `accent` on `surface` | accent text (needs 4.5) | 5.40 | 9.19 |
 | `ok` on `okBg` | Approved badge (needs 4.5) | 5.82 | 8.74 |
-| `ok` on `surface` | Approved text (needs 4.5) | 6.66 | 10.24 |
+| `ok` on `surface` | Approved text (needs 4.5) | 6.66 | 9.96 |
 | `onOk` on `okSolid` | Approve button (needs 4.5) | 5.37 | 7.99 |
 | `warn` on `warnBg` | Needs review badge (needs 4.5) | 5.91 | 8.75 |
-| `warn` on `surface` | Needs review text (needs 4.5) | 6.77 | 10.42 |
+| `warn` on `surface` | Needs review text (needs 4.5) | 6.77 | 10.13 |
 | `onWarn` on `warnSolid` | text on a review fill (needs 4.5) | 5.51 | 7.77 |
 | `bad` on `badBg` | Rejected badge (needs 4.5) | 6.34 | 7.55 |
-| `bad` on `surface` | Rejected text (needs 4.5) | 7.34 | 8.39 |
+| `bad` on `surface` | Rejected text (needs 4.5) | 7.34 | 8.16 |
 | `onBad` on `badSolid` | Reject button (needs 4.5) | 5.75 | 6.71 |
 | `risk` on `riskBg` | High risk badge (needs 4.5) | 5.28 | 7.15 |
-| `risk` on `surface` | High risk text (needs 4.5) | 6.10 | 8.38 |
-| `text` on `riskBg` | text inside a high-risk verdict (needs 4.5) | 16.00 | 14.29 |
-| `text` on `brandSoft` | text in a selected row (needs 4.5) | 15.94 | 13.44 |
-| `muted` on `brandSoft` | muted text in a selected row (needs 4.5) | 5.12 | 5.45 |
+| `risk` on `surface` | High risk text (needs 4.5) | 6.10 | 8.15 |
+| `text` on `riskBg` | text inside a high-risk verdict (needs 4.5) | 16.00 | 14.35 |
+| `text` on `brandSoft` | text in a selected row (needs 4.5) | 15.94 | 12.09 |
+| `muted` on `brandSoft` | muted text in a selected row (needs 4.5) | 5.12 | 5.08 |
 | `onRisk` on `riskSolid` | High risk solid badge (needs 4.5) | 5.14 | 6.92 |
-| `lineStrong` on `surface` | input and control borders (needs 3.0) | 3.59 | 3.19 |
-| `lineStrong` on `bg` | control borders on the page (needs 3.0) | 3.26 | 3.40 |
-| `focus` on `surface` | focus ring on a panel (needs 3.0) | 5.73 | 8.50 |
-| `focus` on `bg` | focus ring on the page (needs 3.0) | 5.20 | 9.07 |
-| `brand` on `bg` | brand fill on the page (needs 3.0) | 6.97 | 10.37 |
-| `okSolid` on `surface` | chart fill: approved (needs 3.0) | 5.37 | 7.88 |
-| `warnSolid` on `surface` | chart fill: review (needs 3.0) | 3.39 | 7.73 |
-| `badSolid` on `surface` | chart fill: rejected (needs 3.0) | 5.75 | 6.47 |
-| `riskSolid` on `surface` | chart fill: high risk (needs 3.0) | 5.14 | 6.73 |
+| `lineStrong` on `surface` | input and control borders (needs 3.0) | 4.48 | 4.49 |
+| `lineStrong` on `bg` | control borders on the page (needs 3.0) | 4.02 | 4.78 |
+| `focus` on `surface` | focus ring on a panel (needs 3.0) | 5.73 | 8.27 |
+| `focus` on `bg` | focus ring on the page (needs 3.0) | 5.14 | 8.79 |
+| `brand` on `bg` | brand fill on the page (needs 3.0) | 6.89 | 10.05 |
+| `okSolid` on `surface` | chart fill: approved (needs 3.0) | 5.37 | 7.66 |
+| `warnSolid` on `surface` | chart fill: review (needs 3.0) | 3.39 | 7.51 |
+| `badSolid` on `surface` | chart fill: rejected (needs 3.0) | 5.75 | 6.29 |
+| `riskSolid` on `surface` | chart fill: high risk (needs 3.0) | 5.14 | 6.54 |
+| `text` on `paneQ` | queue text on the queue pane (needs 4.5) | 17.85 | 16.77 |
+| `muted` on `paneQ` | muted text on the queue pane (needs 4.5) | 5.74 | 7.05 |
+| `risk` on `paneQ` | High risk text on the queue pane (needs 4.5) | 5.89 | 8.35 |
+| `muted` on `paneDoc` | muted text on the document tray (needs 4.5) | 5.05 | 7.21 |
+| `text2` on `paneDoc` | secondary text on the document tray (needs 4.5) | 8.43 | 11.79 |
+| `lineStrong` on `paneDoc` | control borders on the document tray (needs 3.0) | 3.80 | 4.71 |
+| `text` on `decideTint` | text in the decision area (needs 4.5) | 17.24 | 15.38 |
+| `muted` on `decideTint` | muted text in the decision area (needs 4.5) | 5.54 | 6.47 |
+| `text` on `riskBg` | verdict text (needs 4.5) | 16.00 | 14.35 |
+| `text2` on `bgFrom` | rail icons on the gradient, emerald end (needs 3.0) | 8.51 | 11.58 |
+| `text2` on `bgTo` | rail icons on the gradient, sand end (needs 3.0) | 8.59 | 11.91 |
+| `focus` on `bgFrom` | focus ring on the gradient (needs 3.0) | 4.91 | 8.50 |
+| `text` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 14.49 | 14.75 |
+| `text2` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 7.77 | 10.14 |
+| `muted` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.65 | 6.20 |
+| `risk` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.78 | 7.35 |
+| `lineStrong` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.50 | 4.05 |
+| `text` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 14.58 | 15.30 |
+| `text2` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 7.82 | 10.52 |
+| `muted` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.68 | 6.43 |
+| `risk` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.81 | 7.62 |
+| `lineStrong` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.53 | 4.20 |
+| `text` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 16.77 | 14.23 |
+| `text2` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 8.99 | 9.79 |
+| `muted` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 5.39 | 5.98 |
+| `risk` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 5.53 | 7.09 |
+| `lineStrong` on `surface+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 4.06 | 3.91 |
+| `text` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 15.10 | 14.77 |
+| `text2` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 8.10 | 10.16 |
+| `muted` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.85 | 6.21 |
+| `risk` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.98 | 7.36 |
+| `lineStrong` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 3.0) | 3.65 | 4.06 |
+| `text` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 15.23 | 15.22 |
+| `text2` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 8.16 | 10.46 |
+| `muted` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.89 | 6.40 |
+| `risk` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.02 | 7.58 |
+| `lineStrong` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 3.0) | 3.68 | 4.18 |
+| `text` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 17.46 | 14.20 |
+| `text2` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 9.36 | 9.77 |
+| `muted` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.61 | 5.97 |
+| `risk` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.76 | 7.07 |
+| `lineStrong` on `surface+ambG` | over the gold ambient light at its brightest (needs 3.0) | 4.22 | 3.90 |
+| `text` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 15.80 | 13.15 |
+| `text2` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 8.47 | 9.04 |
+| `muted` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 5.08 | 5.53 |
+| `risk` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 5.21 | 6.55 |
+| `lineStrong` on `surface+glow` | under the pointer glow at its brightest (needs 3.0) | 3.82 | 3.61 |
+| `onBrand` on `brand+white glow` | primary button under the pointer glow (needs 4.5) | 6.05 | 10.52 |
