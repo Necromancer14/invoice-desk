@@ -117,8 +117,12 @@ export interface PeriodFigures {
   value: { approved: number; waiting: number; rejected: number }; other_currency: number;
 }
 export interface PeriodDay { day: string; auto: number; person: number; review: number; rejected: number; value: number }
+/** One bucket behind the tile sparklines: hourly for Today, daily for 7 and 30 days, weekly for 90. `waiting` is the open queue's value at the end of the bucket. */
+export interface SparkPoint { at: string; received: number; approved: number; rejected: number; waiting: number }
 export interface Period {
-  days: number; start: string; end: string; current: PeriodFigures; previous: PeriodFigures; series: PeriodDay[];
+  days: number; start: string; end: string; current: PeriodFigures; previous: PeriodFigures; series: PeriodDay[]; spark: SparkPoint[];
+  /** The open review queue's value at the end of the period and at the end of the one before. */
+  queue_value: { now: number; before: number };
   top_failing: { rule: string; count: number }[]; top_rejections: { reason: string; count: number }[];
   waiting: QueueItem[]; waiting_count: number; waiting_value: number; high_risk: number;
   due_soon: { count: number; value: number; other_currency: number };

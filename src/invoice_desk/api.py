@@ -397,7 +397,7 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     @app.post("/api/samples/demo")
     def samples_demo(request: Request, body: dict | None = None, user=Depends(need("reviewer"))):
         """The welcome set (20 samples through the built-in reader: a realistic mix of approved, review and rejected,
-        dated over the last 7 days) and, unless body says history: false, a sample history over the 30 days before."""
+        dated over the last 7 days) and, unless body says history: false, a sample history over the 90 days before."""
         limiter.check(request.client.host if request.client else "local")
         history = (body or {}).get("history", True) is not False
         plan = demo_plan(datetime.combine(desk._today(), datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc), history)

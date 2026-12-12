@@ -658,7 +658,7 @@ def demo_start(page: Page) -> None:
     page.reload()
     expect(page.locator(".welcome")).to_be_visible()
     check("Demo note is shown", page.locator(".demo-note").count() == 1)
-    check("Demo note says the history is spread over 30 days", "30" in page.locator(".demo-note").inner_text())
+    check("Demo note says the history is spread over 90 days", "90" in page.locator(".demo-note").inner_text())
     check("Welcome card reads right-to-left", page.locator(".welcome").evaluate("e => getComputedStyle(e).direction") == "rtl")
     page.get_by_role("button", name="تحميل فواتير نموذجية").click()
     expect(page.locator(".strip")).to_be_visible(timeout=20000)
@@ -671,7 +671,7 @@ def demo_start(page: Page) -> None:
     b = s["by_status"]
     check("Sample set is a mix with a history", b["needs_review"] == 6 and b["approved"] > 11 and b["approved_human"] > 0
           and b["rejected"] + b["rejected_human"] > 3, b)
-    check("Sample history covers 30 days", api(page, "GET", "/stats?days=30", None)["body"]["period"]["current"]["received"] == s["total"])
+    check("Sample history covers 90 days", api(page, "GET", "/stats?days=90", None)["body"]["period"]["current"]["received"] == s["total"])
     check("Top rejection reasons are listed", page.locator(".hbar.bad").count() >= 2)
     check("Activity feed lists what people did", page.locator(".feed li").count() >= 2)
     page.locator(".page-head .seg").last.locator("button").nth(1).click()
@@ -1156,7 +1156,65 @@ def chart_fits(page: Page) -> None:
     page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light')")
 
 
-CHECKS = [chart_fits, ambient_light, hover_motion, pointer_glow, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+_SPARK_BOX = """() => [...document.querySelectorAll('.tiles .tile')].map(t => {
+    const tb = t.getBoundingClientRect(), s = t.querySelector('.spark').getBoundingClientRect(), base = t.querySelector('.spark-base').getBoundingClientRect();
+    const dot = t.querySelector('.spark-dot'), db = dot ? dot.getBoundingClientRect() : null, path = t.querySelector('.spark-line');
+    return { top: tb.top, h: s.height, w: s.width, start: s.left - tb.left, end: tb.right - s.right, base: base.top,
+             dotX: db ? db.left + db.width / 2 : null, dotSide: db ? [db.left + db.width / 2 - s.left, s.right - (db.left + db.width / 2)] : null,
+             dots: t.querySelectorAll('.spark-dot').length, d: path ? path.getAttribute('d') : '',
+             compare: !!t.querySelector('.delta-wrap'), none: !!t.querySelector('.delta.none'), cover: t.querySelector('.spark-cover') ? getComputedStyle(t.querySelector('.spark-cover')).animationName : null };
+})"""
+
+
+def kpi_sparklines(page: Page) -> None:
+    """The four tile sparklines read as four separate charts: inside the tile with the same inset on both sides, the same
+    height and the same zero baseline y, a dot on the latest point, time running the reading way (right to left in
+    Arabic). 30 days is a smooth curve, other periods straight segments. With the demo history every tile at 30 and 7 days
+    has a comparison with the period before. The draw-in stays, and stops under reduced motion."""
+    sign_in(page)
+    api(page, "POST", "/admin/reset", {})
+    api(page, "POST", "/samples/demo", {})
+    for _ in range(240):  # the welcome set and its history are read one invoice at a time
+        s = api(page, "GET", "/stats")["body"]
+        if s["total"] > 40 and s["by_status"]["queued"] + s["by_status"]["processing"] == 0:
+            break
+        page.wait_for_timeout(500)
+    page.set_viewport_size({"width": 1360, "height": 860})
+    for lang, theme in (("en", "light"), ("en", "dark"), ("ar", "light"), ("ar", "dark")):
+        for period in ("30", "7", "1", "90"):
+            page.evaluate("([l, t, p]) => { localStorage.setItem('id-lang', l); localStorage.setItem('id-theme', t); localStorage.setItem('id-period', p); location.hash = '#/dashboard'; location.reload(); }",
+                          [lang, theme, period])
+            page.wait_for_selector(".tiles .tile .spark")
+            page.wait_for_function("!document.querySelector('.notice .spinner')")
+            page.wait_for_timeout(300)
+            g = page.evaluate(_SPARK_BOX)
+            where = f"{lang}/{theme}/{period} days"
+            same = lambda key, tol=0.6: max(x[key] for x in g) - min(x[key] for x in g) <= tol  # noqa: E731
+            check(f"sparklines ({where}): four of them, one dot each", len(g) == 4 and all(x["dots"] == 1 for x in g))
+            check(f"sparklines ({where}): equal height", same("h") and abs(g[0]["h"] - 34) < 0.6, str([x["h"] for x in g]))
+            check(f"sparklines ({where}): equal width and equal inset on both sides", same("w") and same("start") and same("end") and g[0]["start"] >= 8 and g[0]["end"] >= 8,
+                  str([(x["w"], x["start"], x["end"]) for x in g]))
+            check(f"sparklines ({where}): the same baseline y", same("base") and same("top"), str([x["base"] for x in g]))
+            # time runs the reading way: the latest point (the dot) is on the end side, the line starts on the start side
+            end_gap = [x["dotSide"][1] if lang == "en" else x["dotSide"][0] for x in g]
+            first_x = [float(x["d"][1:].split(",")[0]) for x in g]
+            check(f"sparklines ({where}): the dot is on the latest point, at the end of the reading direction", all(abs(v) < 1.5 for v in end_gap), str(end_gap))
+            check(f"sparklines ({where}): the line starts on the start side", all((v > 99 if lang == "ar" else v < 1) for v in first_x), str(first_x))
+            check(f"sparklines ({where}): a monotone curve at 30 days only", all(("C" in x["d"]) == (period == "30") for x in g))
+            if period in ("30", "7"):
+                check(f"sparklines ({where}): every tile shows a comparison with the period before", all(x["compare"] and not x["none"] for x in g),
+                      str([(x["compare"], x["none"]) for x in g]))
+            check(f"sparklines ({where}): the line draws in", all(x["cover"] == "spark-draw" for x in g), str([x["cover"] for x in g]))
+    page.emulate_media(reduced_motion="reduce")
+    page.reload()
+    page.wait_for_selector(".tiles .tile .spark")
+    g = page.evaluate(_SPARK_BOX)
+    check("sparklines: no draw-in animation under reduced motion", all(x["cover"] in ("none", None) for x in g), str([x["cover"] for x in g]))
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light')")
+
+
+CHECKS = [kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

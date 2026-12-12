@@ -127,7 +127,7 @@ already on `main`).
   version, routed, what people did (and the copilot's suggestion), from the audit log.
 
 **Demo history**
-- The sample loader dates 54 more invoices over the last 30 days, with decisions by two made-up reviewers, so the
+- The sample loader dates 54 more invoices over the last 90 days, with decisions by two made-up reviewers, so the
   charts and the activity feed have something to show. The welcome set (20) is unchanged: 11 approved, 6 in review,
   3 rejected. All synthetic, labelled in the demo note.
 - Reset demo data and a fresh demo load restore the default rules with version numbering starting again at 1.

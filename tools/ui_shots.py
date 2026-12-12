@@ -2,7 +2,7 @@
 
     py tools/ui_shots.py OUT_DIR [base_url]      (default http://127.0.0.1:8000; start the server with an empty database)
 
-Resets the demo data, loads the sample invoices (the 20 welcome samples and the 30-day history) and runs the built-in
+Resets the demo data, loads the sample invoices (the 20 welcome samples and the 90-day history) and runs the built-in
 evaluation, then saves OUT_DIR/<nn>-<page>-<lang>-<theme>.jpg. Used for docs/ui/before and docs/ui/after.
 Headless Chromium has no PDF viewer, so a PDF original shows as a blank pane in these shots; in a browser it renders.
 """

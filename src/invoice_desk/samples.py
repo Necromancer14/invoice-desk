@@ -41,11 +41,11 @@ REJECT_SCENARIOS = {"bad_vat", "vat_rate", "totals", "qr_mismatch", "missing_vat
                     "hijri_future", "unknown_vendor"}
 # Made-up reviewers who decide the history invoices that went to review.
 DEMO_REVIEWERS = ("noura", "faisal")
-HISTORY_DAYS = 30
+HISTORY_DAYS = 90  # the demo's history reaches back this many days, so 7 and 30 days both have a period before them
 
 
 def history_set(root: Path = SAMPLES) -> list[dict]:
-    """Samples for the demo's past 30 days: every one the built-in reader can read that is not in the welcome set, not a
+    """Samples for the demo's past 90 days: every one the built-in reader can read that is not in the welcome set, not a
     planned duplicate and not the original of a PDF copy in the welcome set (either would turn a welcome invoice into a
     duplicate)."""
     items = load_answers(root)["invoices"]
@@ -55,7 +55,7 @@ def history_set(root: Path = SAMPLES) -> list[dict]:
 
 
 def demo_plan(end: datetime, now: datetime, history: bool = True, seed: int = 7, root: Path = SAMPLES) -> list[dict]:
-    """The demo load in date order: history spread over days 2 to 29 before `end`, and the welcome set over the last 7
+    """The demo load in date order: history spread over days 2 to 89 before `end`, and the welcome set over the last 7
     days with the invoices that go to review in the last 2. Each item: file, at (UTC), and for history a decision a
     demo reviewer takes if the invoice lands in review (an invoice the reader could not read is never approved).
     Nothing is later than `now`."""
@@ -72,7 +72,7 @@ def demo_plan(end: datetime, now: datetime, history: bool = True, seed: int = 7,
     if history:
         hist = history_set(root)
         rng.shuffle(hist)
-        first = HISTORY_DAYS - 1  # day 29 before today is the first day of a 30-day window that ends today
+        first = HISTORY_DAYS - 1  # day 89 before today is the first day of a 90-day window that ends today
         for n, item in enumerate(hist):
             back = first - round(n * (first - 2) / max(1, len(hist) - 1))
             reject = item["scenario"] in REJECT_SCENARIOS
@@ -80,7 +80,9 @@ def demo_plan(end: datetime, now: datetime, history: bool = True, seed: int = 7,
                 decision="reject" if reject else "approve", actor=DEMO_REVIEWERS[n % 2],
                 note=f"Rejected: {LABELS.get(item['scenario'], item['scenario'])}" if reject else "",
                 unreadable_note="Rejected: could not be read. Asked the vendor for a clearer copy.",
-                after=timedelta(minutes=rng.randint(20, 26 * 60)))))
+                # most are decided within a day; one in thirteen waits up to four days (so the review queue was not empty
+                # at the start of the last 7 and 30 days, and the Waiting tile has an earlier figure to compare with)
+                after=timedelta(minutes=rng.randint(20, 26 * 60) * (4 if n % 13 == 9 else 1)))))
     for name in DEMO_SET:
         waits = answers[name]["expected_status"] == "needs_review"
         plan.append(dict(file=name, at=at(rng.randint(0, 1) if waits else rng.randint(0, 6)), decide=None))

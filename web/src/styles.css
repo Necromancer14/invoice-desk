@@ -327,11 +327,16 @@ th[aria-sort] { color: var(--ink); }
 .tile-value { font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); min-height: 20px; }
 .tile-note { margin-top: -2px; }
-.tile:not(:has(.spark)) { padding-bottom: var(--s4); }
+.tile { padding-bottom: var(--s2); }
 .delta-wrap { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); }
-.spark { display: block; width: calc(100% + 2 * var(--s4)); height: 34px; margin: var(--s2) calc(-1 * var(--s4)) 0; }
+/* the sparkline sits inside the tile's padding, at the bottom: the same inset, height and baseline in every tile */
+.tile-foot, .tile-note { margin-bottom: var(--s2); }
+.spark-wrap { position: relative; margin-top: auto; height: 34px; flex: none; }
+.spark { display: block; width: 100%; height: 34px; overflow: visible; }
+.spark-base { stroke: var(--line); stroke-width: 1; }
 .spark-area { fill: color-mix(in srgb, var(--brand) 12%, transparent); }
-.spark-line { fill: none; stroke: var(--brand); stroke-width: 1.5; }
+.spark-line { fill: none; stroke: var(--brand); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; }
 .delta { display: inline-flex; align-items: baseline; gap: 2px; font-size: var(--t-sm); font-weight: 600; white-space: nowrap; }
 .delta.good { color: var(--ok); } .delta.bad { color: var(--bad); } .delta.neutral { color: var(--ink-2); }
 .delta.none, .delta.flat { color: var(--muted); font-weight: 400; }
@@ -743,7 +748,7 @@ td.td-actions .btn + .btn { margin-inline-start: var(--s1); }
   .main.main-rail { height: auto; overflow: visible; padding: 0 0 calc(150px + env(safe-area-inset-bottom)); }
   /* phones, dashboard: the figure tiles two by two */
   .grid.g4.tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tiles > .tile:nth-child(3) { border-inline-start: 0; } .tiles > .tile:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .tiles > .tile:nth-child(3) { border-inline-start-color: transparent; } .tiles > .tile:nth-child(n+3) { border-top: 1px solid var(--line); }
   .grid.g4.tiles .tile-value { font-size: 26px; }
   .rv.rvm { display: block; height: auto; padding: 0; }
   .rvm-top { position: sticky; top: 56px; z-index: 6; box-sizing: border-box; height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
@@ -899,8 +904,8 @@ tbody tr.rowglow:hover td { background: transparent; }
 .grid.g4.tiles { gap: 0; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--float); overflow: hidden; }
 :root[data-theme="dark"] .grid.g4.tiles { box-shadow: 0 0 0 1px var(--line), var(--float); }
 .tiles > .tile { border: 0; border-radius: 0; box-shadow: none; border-inline-start: 1px solid var(--line); }
-.tiles > .tile:first-child { border-inline-start: 0; }
-.spark-cover { position: absolute; inset-inline: 0; bottom: 0; height: 36px; background: var(--surface); transform: scaleX(0); transform-origin: right center;
+.tiles > .tile:first-child { border-inline-start-color: transparent; }  /* same width as the others, so every sparkline has the same inset and width */
+.spark-cover { position: absolute; inset: -4px; background: var(--surface); transform: scaleX(0); transform-origin: right center;
   animation: spark-draw 900ms 150ms var(--ease) both; }
 :root[dir="rtl"] .spark-cover { transform-origin: left center; }
 @keyframes spark-draw { from { transform: scaleX(1); } }

@@ -1,4 +1,4 @@
-"""Demo history (sample invoices dated over 30 days), period figures for the dashboard, and the activity feed."""
+"""Demo history (sample invoices dated over 90 days), period figures for the dashboard, and the activity feed."""
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
@@ -47,11 +47,11 @@ def test_history_set_cannot_turn_a_welcome_invoice_into_a_duplicate():
     assert copied and not copied & {i["id"] for i in hist}
 
 
-def test_plan_is_in_date_order_inside_30_days_and_never_in_the_future():
+def test_plan_is_in_date_order_inside_90_days_and_never_in_the_future():
     plan = demo_plan(END, NOW)
     ats = [p["at"] for p in plan]
     assert ats == sorted(ats) and max(ats) <= NOW
-    first_day = (END - timedelta(days=29)).date()
+    first_day = (END - timedelta(days=89)).date()
     assert min(ats).date() >= first_day
     welcome = [p for p in plan if p["file"] in DEMO_SET]
     assert len(welcome) == 20 and all(p["decide"] is None for p in welcome)
@@ -59,7 +59,7 @@ def test_plan_is_in_date_order_inside_30_days_and_never_in_the_future():
     waiting = [p for p in welcome if ANSWERS[p["file"]]["expected_status"] == "needs_review"]
     assert all((END.date() - p["at"].date()).days <= 1 for p in waiting)
     history = [p for p in plan if p["file"] not in DEMO_SET]
-    assert all(2 <= (END.date() - p["at"].date()).days <= 29 for p in history)
+    assert all(2 <= (END.date() - p["at"].date()).days <= 89 for p in history)
     assert {p["decide"]["actor"] for p in history} == set(DEMO_REVIEWERS)
     assert demo_plan(END, NOW) == plan                                   # the same every time
     assert len(demo_plan(END, NOW, history=False)) == 20
@@ -130,12 +130,15 @@ def test_period_figures_and_previous_window(demo):
     d, plan, ids = demo
     p30 = d.stats("upload", 30)["period"]
     assert (p30["days"], p30["start"], p30["end"]) == (30, "2026-10-07", "2026-11-05")
-    assert p30["current"]["received"] == len(ids) and p30["previous"]["received"] == 0
+    month = sum(1 for p in plan if (END.date() - p["at"].date()).days < 30)
+    assert p30["current"]["received"] == month and p30["previous"]["received"] > 0   # the history reaches back past the first 30 days
     assert len(p30["series"]) == 30 and p30["series"][-1]["day"] == "2026-11-05"
+    p90 = d.stats("upload", 90)["period"]
+    assert p90["current"]["received"] == len(ids) and p90["previous"]["received"] == 0
     by = Counter()
-    for x in p30["series"]:
+    for x in p90["series"]:
         by.update({k: x[k] for k in ("auto", "person", "review", "rejected")})
-    c = p30["current"]
+    c = p90["current"]
     assert by["auto"] == c["approved"] and by["person"] == c["approved_human"] and by["review"] == c["waiting"] == 6
     assert by["rejected"] == c["rejected"] and sum(by.values()) == c["received"]
     assert c["avg_time_to_review_s"] and c["avg_time_to_review_s"] > 0
@@ -181,6 +184,64 @@ def test_today_is_drawn_by_the_hour_against_yesterday(desk):
     hour = {x["day"]: x for x in p["series"]}["2026-11-05T09:00:00+00:00"]
     assert hour["auto"] == 1 and hour["value"] == 1150.0
     assert sum(x["auto"] for x in p["series"]) == 1
+
+
+def test_spark_buckets_follow_the_period_and_add_up(demo):
+    """Today by the hour, 7 and 30 days by the day, 90 days by the week; every invoice and every SAR is in one bucket."""
+    d, plan, ids = demo
+    size = {1: 24, 7: 7, 30: 30, 90: 13}
+    for days, n in size.items():
+        p = d.stats("upload", days)["period"]
+        s = p["spark"]
+        assert len(s) == n and [x["at"] for x in s] == sorted(x["at"] for x in s)
+        assert sum(x["received"] for x in s) == p["current"]["received"]
+        assert round(sum(x["approved"] for x in s), 2) == p["current"]["value"]["approved"]
+        assert round(sum(x["rejected"] for x in s), 2) == p["current"]["value"]["rejected"]
+        assert all(x["approved"] >= 0 and x["rejected"] >= 0 and x["waiting"] >= 0 for x in s)
+    assert d.stats("upload", 1)["period"]["spark"][0]["at"] == "2026-11-05T00:00:00+00:00"
+    assert [x["at"] for x in d.stats("upload", 7)["period"]["spark"]][::6] == ["2026-10-30", "2026-11-05"]
+    weeks = [x["at"] for x in d.stats("upload", 90)["period"]["spark"]]
+    assert weeks[0] == "2026-08-08" and weeks[-1] == "2026-10-30" and weeks[-2] == "2026-10-23"   # 7-day buckets ending today
+
+
+def test_demo_history_gives_7_and_30_days_something_to_compare_with(demo):
+    d, _, _ = demo
+    for days in (7, 30):
+        p = d.stats("upload", days)["period"]
+        assert p["previous"]["received"] > 0, days
+        assert p["previous"]["value"]["approved"] > 0 and p["previous"]["value"]["rejected"] > 0, days
+        assert p["queue_value"]["before"] > 0, days
+        assert p["queue_value"]["now"] == p["waiting_value"] > 0
+
+
+def test_waiting_value_is_the_open_queue_at_the_end_of_each_bucket(desk):
+    desk.update_settings({"auto_approve": "false"}, "a")                       # so clean invoices wait for a person
+    utc = timezone.utc
+    first = desk.submit("a.txt", GOOD.encode(), "text/plain", "r")
+    desk.review(first, "approve", "noura")
+    desk._backdate(first, datetime(2026, 11, 3, 10, 0, tzinfo=utc), timedelta(hours=30))   # waited from 3 Nov 10:00 to 4 Nov 16:00
+    second = desk.submit("b.txt", GOOD.replace("ACM-2026-0001", "ACM-2026-0002").encode(), "text/plain", "r")
+    desk._backdate(second, datetime(2026, 11, 5, 8, 0, tzinfo=utc))                          # still waiting
+    p = desk.stats("upload", 7)["period"]
+    by_day = {x["at"]: x["waiting"] for x in p["spark"]}
+    assert by_day == {"2026-10-30": 0, "2026-10-31": 0, "2026-11-01": 0, "2026-11-02": 0, "2026-11-03": 1150.0,
+                      "2026-11-04": 0, "2026-11-05": 1150.0}                        # a snapshot, not new arrivals
+    assert p["queue_value"] == {"now": 1150.0, "before": 0}
+    assert [x["received"] for x in p["spark"]] == [0, 0, 0, 0, 1, 0, 1]
+    hours = desk.stats("upload", 1)["period"]["spark"]
+    assert hours[7]["waiting"] == 0 and hours[8]["waiting"] == 1150.0 and hours[23]["waiting"] == 1150.0
+
+
+def test_weekly_buckets_cut_the_oldest_to_the_period(desk):
+    utc = timezone.utc
+    near = desk.submit("a.txt", GOOD.encode(), "text/plain", "r")
+    desk._backdate(near, datetime(2026, 11, 4, 9, 0, tzinfo=utc))
+    far = desk.submit("b.txt", GOOD.replace("ACM-2026-0001", "ACM-2026-0002").encode(), "text/plain", "r")
+    desk._backdate(far, datetime(2026, 8, 10, 9, 0, tzinfo=utc))
+    s = desk.stats("upload", 90)["period"]["spark"]
+    assert len(s) == 13 and (s[0]["at"], s[-1]["at"]) == ("2026-08-08", "2026-10-30")
+    assert (s[0]["received"], s[-1]["received"], sum(x["received"] for x in s)) == (1, 1, 2)
+    assert s[0]["approved"] == s[-1]["approved"] == 1150.0
 
 
 def test_period_has_no_insight_block(desk):

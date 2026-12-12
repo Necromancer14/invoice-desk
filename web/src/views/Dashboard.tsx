@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
-import type { Activity, Period, PeriodDay, Stats } from "../types";
+import type { Activity, Period, PeriodDay, SparkPoint, Stats } from "../types";
 import {
   Empty, Err, Head, SourceFilter, type Source, ago, can, clock, compactMoney, day, dur, isRtl, longDay, money, num, pct, tk, useApp, useLoad,
 } from "../common";
@@ -27,7 +27,7 @@ function Welcome({ onLoaded }: { onLoaded: () => void }) {
         <button className="btn" onClick={() => go("evaluation")}>{t("Try with your own AI key")}</button>
       </div>
       <p className="muted small">
-        {canLoad ? t("Sample invoices in English and Arabic, dated over the last 30 days and read by the built-in reader. No key needed.") : t("Sign in as reviewer or admin to load the samples.")}
+        {canLoad ? t("Sample invoices in English and Arabic, dated over the last 90 days and read by the built-in reader. No key needed.") : t("Sign in as reviewer or admin to load the samples.")}
       </p>
     </div>
   );
@@ -124,16 +124,44 @@ function Greeting({ p, children }: { p: Period; children: ReactNode }) {
   );
 }
 
-/** A small trend line under a figure. Decorative: the figure and its change say the same in words. */
-function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return null;
-  const top = Math.max(1, ...values);
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 100},${26 - (v / top) * 24}`);
+const SPARK_H = 34, SPARK_BASE = 32, SPARK_TOP = 4;  // every sparkline: the same height, a zero baseline at the same y, the same headroom
+
+/** A smooth curve through the points that never rises above or below its neighbours (monotone cubic, Fritsch-Carlson). */
+function monotonePath(x: number[], y: number[]): string {
+  const n = x.length, dx: number[] = [], m: number[] = [], t: number[] = new Array(n).fill(0);
+  for (let i = 0; i < n - 1; i++) { dx.push(x[i + 1] - x[i]); m.push((y[i + 1] - y[i]) / dx[i]); }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  const f = (v: number) => v.toFixed(2);
+  let d = `M${f(x[0])},${f(y[0])}`;
+  for (let i = 0; i < n - 1; i++) d += `C${f(x[i] + dx[i] / 3)},${f(y[i] + (t[i] * dx[i]) / 3)} ${f(x[i + 1] - dx[i] / 3)},${f(y[i + 1] - (t[i + 1] * dx[i]) / 3)} ${f(x[i + 1])},${f(y[i + 1])}`;
+  return d;
+}
+
+/** A small trend line under a figure, inside the tile's padding, from a zero baseline up to the series' own maximum, with a
+ *  dot on the latest point. Time runs the reading way: right to left in Arabic. `smooth` draws a monotone curve instead of
+ *  straight segments. Decorative: the figure and its change say the same in words. */
+function Spark({ values, smooth }: { values: number[]; smooth?: boolean }) {
+  const top = Math.max(1, ...values), rtl = isRtl(), n = values.length;
+  const xs = values.map((_, i) => { const x = n > 1 ? (i / (n - 1)) * 100 : 100; return rtl ? 100 - x : x; });
+  const ys = values.map((v) => SPARK_BASE - (v / top) * (SPARK_BASE - SPARK_TOP));
+  const line = n < 2 ? "" : smooth && n > 2 ? monotonePath(xs, ys) : `M${xs.map((x, i) => `${x.toFixed(2)},${ys[i].toFixed(2)}`).join(" L")}`;
   return (
-    <svg className="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true" style={isRtl() ? { transform: "scaleX(-1)" } : undefined}>
-      <polygon points={`0,28 ${pts.join(" ")} 100,28`} className="spark-area" />
-      <polyline points={pts.join(" ")} className="spark-line" vectorEffect="non-scaling-stroke" />
-    </svg>
+    <div className="spark-wrap">
+      <svg className="spark" viewBox={`0 0 100 ${SPARK_H}`} preserveAspectRatio="none" aria-hidden="true">
+        <line className="spark-base" x1="0" x2="100" y1={SPARK_BASE} y2={SPARK_BASE} vectorEffect="non-scaling-stroke" />
+        {n > 1 && <path d={`${line}L${xs[n - 1].toFixed(2)},${SPARK_BASE} L${xs[0].toFixed(2)},${SPARK_BASE}Z`} className="spark-area" />}
+        {n > 1 && <path d={line} className="spark-line" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      {n > 0 && <span className="spark-dot" aria-hidden="true" style={{ left: `${xs[n - 1]}%`, top: `${(ys[n - 1] / SPARK_H) * 100}%` }} />}
+      {/* the line draws in from the start of the period: a cover over it shrinks away (transform only) */}
+      {n > 1 && <span className="spark-cover" aria-hidden="true" />}
+    </div>
   );
 }
 
@@ -157,16 +185,14 @@ function Delta({ now, before, good, points }: { now: number | null; before: numb
   );
 }
 
-function Tile({ label, value, title, delta, spark, foot }: { label: string; value: ReactNode; title?: string; delta: ReactNode; spark: number[]; foot?: ReactNode }) {
+function Tile({ label, value, title, delta, spark, smooth, foot }: { label: string; value: ReactNode; title?: string; delta: ReactNode; spark: number[]; smooth?: boolean; foot?: ReactNode }) {
   return (
     <div className="panel tile">
       <span className="tile-label">{label}</span>
       <b className="tile-value num" title={title}>{value}</b>
       <div className="tile-foot">{delta}</div>
       {foot && <span className="muted small tile-note">{foot}</span>}
-      <Spark values={spark} />
-      {/* the line draws in from the start of the period: a cover over it shrinks away (transform only) */}
-      {spark.length > 1 && <span className="spark-cover" aria-hidden="true" />}
+      <Spark values={spark} smooth={smooth} />
     </div>
   );
 }
@@ -373,7 +399,8 @@ export default function Dashboard() {
   const sum = parts.reduce((a, x) => a + x.n, 0);
   const maxFail = Math.max(1, ...p.top_failing.map((f) => f.count));
   const maxReason = Math.max(1, ...p.top_rejections.map((f) => f.count));
-  const daily = (f: (d: PeriodDay) => number) => p.series.map(f);
+  const trend = (f: (d: SparkPoint) => number) => p.spark.map(f);
+  const smooth = p.days === 30;  // 30 daily points are drawn as a smooth curve; hourly, 7-day and weekly ones as straight segments
   const sar = (v: number) => <CountUp value={v} fmt={(x) => <bdi dir="ltr">{compactMoney(x ?? 0, "SAR")}</bdi>} />;
   const otherFoot = c.other_currency ? t("plus {n} invoices in other currencies", { n: c.other_currency }) : undefined;
   const count = (v: number | null) => <CountUp value={v} fmt={(x) => num(x == null ? null : Math.round(x))} />;
@@ -385,13 +412,13 @@ export default function Dashboard() {
       <div className="col dash">
         <div className="grid g4 tiles">
           <Tile label={t("Invoices received")} value={count(c.received)} delta={<Delta now={c.received} before={b.received} good="none" />}
-            spark={daily((d) => d.auto + d.person + d.review + d.rejected)} foot={otherFoot} />
+            spark={trend((d) => d.received)} smooth={smooth} foot={otherFoot} />
           <Tile label={t("Approved value")} value={sar(c.value.approved)} title={money(c.value.approved, "SAR")} delta={<Delta now={c.value.approved} before={b.value.approved} good="none" />}
-            spark={daily((d) => d.auto + d.person)} />
-          <Tile label={t("Waiting for review value")} value={sar(c.value.waiting)} title={money(c.value.waiting, "SAR")} delta={<Delta now={c.value.waiting} before={b.value.waiting} good="none" />}
-            spark={daily((d) => d.review)} />
+            spark={trend((d) => d.approved)} smooth={smooth} />
+          <Tile label={t("Waiting for review value")} value={sar(p.queue_value.now)} title={money(p.queue_value.now, "SAR")} delta={<Delta now={p.queue_value.now} before={p.queue_value.before} good="none" />}
+            spark={trend((d) => d.waiting)} smooth={smooth} />
           <Tile label={t("Rejected value")} value={sar(c.value.rejected)} title={money(c.value.rejected, "SAR")} delta={<Delta now={c.value.rejected} before={b.value.rejected} good="none" />}
-            spark={daily((d) => d.rejected)} />
+            spark={trend((d) => d.rejected)} smooth={smooth} />
         </div>
 
         <section className="panel hero">

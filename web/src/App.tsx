@@ -227,7 +227,7 @@ export default function App() {
   ];
   const demoNote = health.demo && (route.tab === "dashboard" || route.tab === "intake") && (
     // "Resets on restart" is only true when the database lives in memory
-    <p className="demo-note" role="note">{health.inMemory ? t("Demo with sample data, sample history spread over 30 days. Resets on restart. Do not upload real invoices.") : t("Demo with sample data, sample history spread over 30 days. Do not upload real invoices.")}</p>
+    <p className="demo-note" role="note">{health.inMemory ? t("Demo with sample data, sample history spread over 90 days. Resets on restart. Do not upload real invoices.") : t("Demo with sample data, sample history spread over 90 days. Do not upload real invoices.")}</p>
   );
 
   return (

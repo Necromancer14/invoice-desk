@@ -1297,6 +1297,7 @@ class Desk:
         queue = self.review_queue()  # oldest first
         return dict(days=days, start=start.isoformat(), end=first, current=self._figures(cur), previous=self._figures(prev),
                     series=[dict(day=label(k), **{**v, "value": round(v["value"], 2)}) for k, v in series.items()],
+                    spark=self._spark(rows, days, start, end), queue_value=self._queue_value(rows, start, end),
                     top_failing=[dict(rule=k, count=v) for k, v in now_f.most_common(6)],
                     top_rejections=[dict(reason=k, count=v) for k, v in reasons.most_common(6)],
                     waiting=queue[:5], waiting_count=len(queue),
@@ -1304,6 +1305,70 @@ class Desk:
                     high_risk=sum(1 for q in queue if q["high_risk"]),
                     due_soon=dict(count=len(due), value=round(sum(v for v in due_sar if v is not None), 2),
                                   other_currency=sum(1 for v in due_sar if v is None)))
+
+    def _spark(self, rows: list[dict], days: int, start: date, end: date) -> list[dict]:
+        """The points behind the four tile sparklines, in time order. The buckets follow the period: Today by the hour (up
+        to the current hour), 7 and 30 days by the day, 90 days by the week (7-day buckets ending today; the oldest is cut
+        to the period, so it is a day shorter). Per bucket: `received` (a count), `approved` and `rejected` (SAR value of
+        what arrived in it) and `waiting` (SAR value of the invoices waiting for a person at the end of the bucket, a
+        snapshot: arrived by then and not yet decided, including ones from before the period)."""
+        utc = timezone.utc
+        midnight = lambda d: datetime.combine(d, datetime.min.time(), tzinfo=utc)  # noqa: E731
+        now = self._now_dt()
+        if days == 1:
+            edges = [(midnight(end) + timedelta(hours=h), midnight(end) + timedelta(hours=h + 1)) for h in range(24)]
+            edges = [(lo, hi) for lo, hi in edges if lo <= now] or edges[:1]
+        else:
+            size = 7 if days == 90 else 1
+            count = -(-days // size)
+            edges = []
+            for k in range(count - 1, -1, -1):
+                lo = max(start, end - timedelta(days=size * k + size - 1))
+                edges.append((midnight(lo), midnight(end - timedelta(days=size * k)) + timedelta(days=1)))
+        out = [dict(at=(lo.isoformat() if days == 1 else lo.date().isoformat()), received=0, approved=0.0, rejected=0.0, waiting=0.0)
+               for lo, _ in edges]
+        for r in rows:
+            made = datetime.fromisoformat(r["created_at"])
+            key = self._VALUE.get(r["status"])
+            for i, (lo, hi) in enumerate(edges):
+                if lo <= made < hi:
+                    out[i]["received"] += 1
+                    value = self._sar(r) if key in ("approved", "rejected") else None
+                    if value is not None:
+                        out[i][key] += value
+                    break
+        spans = self._waiting_spans(rows)
+        for b, (_, hi) in zip(out, edges):
+            b["waiting"] = self._waiting_at(spans, min(hi, now))
+            for k in ("approved", "rejected"):
+                b[k] = round(b[k], 2)
+        return out
+
+    def _queue_value(self, rows: list[dict], start: date, end: date) -> dict:
+        """SAR value of the open review queue at the end of the period (now, or the end of its last day) and at the end of
+        the period before it, which is the start of the first day. The Waiting tile and its change use these two."""
+        spans = self._waiting_spans(rows)
+        midnight = lambda d: datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc)  # noqa: E731
+        return dict(now=self._waiting_at(spans, min(midnight(end) + timedelta(days=1), self._now_dt())),
+                    before=self._waiting_at(spans, midnight(start)))
+
+    def _waiting_spans(self, rows: list[dict]) -> list[tuple[datetime, datetime | None, float]]:
+        """For every SAR invoice that waited for a person: when it arrived, when a person decided it (None while it still
+        waits) and its total. Invoices that never waited are not in the list."""
+        spans = []
+        for r in rows:
+            if r["status"] not in ("needs_review", "approved_human", "rejected_human"):
+                continue
+            until = datetime.fromisoformat(r["decided_at"]) if r["status"] != "needs_review" and r["decided_at"] else None
+            value = self._sar(r)
+            if value is not None and (until is not None or r["status"] == "needs_review"):
+                spans.append((datetime.fromisoformat(r["created_at"]), until, value))
+        return spans
+
+    @staticmethod
+    def _waiting_at(spans: list[tuple[datetime, datetime | None, float]], at: datetime) -> float:
+        """SAR value of the invoices waiting for a person at the moment `at`."""
+        return round(sum(v for made, until, v in spans if made < at and (until is None or until > at)), 2)
 
     @staticmethod
     def _sar_q(q: dict) -> float | None:
