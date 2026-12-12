@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, demoLogin, passwordLogin, session, setUnauthorizedHandler } from "./api";
 import { AppCtx, Err, makeT, setFormatLang, tk } from "./common";
-import { Ambient, useMotionSetup } from "./motion";
+import { Ambient, reduceMotionChosen, setReduceMotion, useMotionSetup } from "./motion";
+import { CommandBar, type Page } from "./CommandBar";
+import { Icon } from "./icons";
 import type { Role, Stats } from "./types";
 import type { Lang } from "./i18n";
 import Dashboard from "./views/Dashboard";
@@ -14,17 +16,23 @@ import Audit from "./views/Audit";
 import Vendors from "./views/Vendors";
 import Settings from "./views/Settings";
 
-const TABS: { id: string; label: string; icon: string }[] = [
-  { id: "dashboard", label: tk("Dashboard"), icon: "M3 13h5V3H3zM10 21h5V8h-5zM17 21h5V12h-5z" },
-  { id: "intake", label: tk("Upload invoices"), icon: "M12 16V4m0 0l-4 4m4-4l4 4M4 20h16" },
-  { id: "runs", label: tk("Runs"), icon: "M4 6h16M4 12h16M4 18h10" },
-  { id: "review", label: tk("Review queue"), icon: "M5 12l4 4 10-10" },
-  { id: "rules", label: tk("Rules"), icon: "M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6" },
-  { id: "vendors", label: tk("Vendors"), icon: "M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6M9 11h.01M15 11h.01" },
-  { id: "evaluation", label: tk("Evaluation"), icon: "M4 20V10m6 10V4m6 16v-7m4 7H2" },
-  { id: "audit", label: tk("Audit log"), icon: "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6" },
-  { id: "settings", label: tk("Settings"), icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 00-2-1.2L14 3h-4l-.6 2.6a7 7 0 00-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 000 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 002 1.2L10 21h4l.6-2.6a7 7 0 002-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z" },
+/** The pages, in sidebar order, with the letter that follows G to jump there. */
+const TABS: Page[] = [
+  { id: "dashboard", label: tk("Dashboard"), icon: "dashboard", key: "d" },
+  { id: "intake", label: tk("Upload invoices"), icon: "upload", key: "u" },
+  { id: "runs", label: tk("Runs"), icon: "runs", key: "n" },
+  { id: "review", label: tk("Review queue"), icon: "review", key: "r" },
+  { id: "rules", label: tk("Rules"), icon: "rules", key: "l" },
+  { id: "vendors", label: tk("Vendors"), icon: "vendors", key: "v" },
+  { id: "evaluation", label: tk("Evaluation"), icon: "evaluation", key: "e" },
+  { id: "audit", label: tk("Audit log"), icon: "audit", key: "a" },
+  { id: "settings", label: tk("Settings"), icon: "settings", key: "s" },
 ];
+/** The phone's bottom bar: the four places people go most, and More for the rest. */
+const MOBILE_NAV = [
+  { id: "dashboard", label: tk("Home"), icon: "dashboard" }, { id: "review", label: tk("Review"), icon: "review" },
+  { id: "intake", label: tk("Upload"), icon: "upload" }, { id: "runs", label: tk("Runs"), icon: "runs" },
+] as const;
 
 const ROLE_LABEL: Record<Role, string> = { admin: tk("Admin"), reviewer: tk("Reviewer"), viewer: tk("Viewer") };
 
@@ -133,6 +141,7 @@ export default function App() {
   const [lang, setLangState] = useState<Lang>((document.documentElement.lang as Lang) || "en");
   const [route, setRoute] = useState(parseHash());
   const [open, setOpen] = useState(false);
+  const [cmdk, setCmdk] = useState(false);
   const [queue, setQueue] = useState(0);
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: "ok" | "err" } | null>(null);
   const [checked, setChecked] = useState(false);
@@ -195,36 +204,82 @@ export default function App() {
     }
   })();
 
+  // The review screen is a workspace: the sidebar becomes an icon rail with search at the top, there is no top bar,
+  // and the page itself does not scroll (its three panes do).
+  const rail = route.tab === "review";
+  const page = TABS.find((x) => x.id === route.tab) ?? TABS[0];
+  const otherLang = lang === "en" ? "العربية" : "English";
+  const themeLabel = theme === "dark" ? t("Light mode") : t("Dark mode");
+  const initials = (name || "?").replace(/^demo-/, "").slice(0, 2).toUpperCase();
+  const navItem = (tab: Page) => (
+    <button key={tab.id} aria-current={route.tab === tab.id ? "page" : undefined} onClick={() => go(tab.id)} title={rail ? t(tab.label) : undefined}>
+      <Icon name={tab.icon} />
+      <span className="nav-label">{t(tab.label)}</span>
+      {tab.id === "review" && queue > 0 && <span className="count" aria-label={t("{n} waiting", { n: queue })}>{queue}</span>}
+    </button>
+  );
+  const actions = [
+    { id: "upload", label: tk("Upload invoices"), icon: "upload" as const, run: () => go("intake") },
+    { id: "lang", label: lang === "en" ? tk("Switch to Arabic") : tk("Switch to English"), icon: "globe" as const, run: () => setLang(lang === "en" ? "ar" : "en") },
+    { id: "theme", label: theme === "dark" ? tk("Light mode") : tk("Dark mode"), icon: theme === "dark" ? "sun" as const : "moon" as const, run: () => setTheme(theme === "dark" ? "light" : "dark") },
+    { id: "motion", label: reduceMotionChosen() ? tk("Allow motion") : tk("Reduce motion"), icon: "motion" as const, run: () => setReduceMotion(!reduceMotionChosen()) },
+    { id: "out", label: tk("Sign out"), icon: "logout" as const, run: logout },
+  ];
+  const demoNote = health.demo && (route.tab === "dashboard" || route.tab === "intake") && (
+    // "Resets on restart" is only true when the database lives in memory
+    <p className="demo-note" role="note">{health.inMemory ? t("Demo with sample data, sample history spread over 30 days. Resets on restart. Do not upload real invoices.") : t("Demo with sample data, sample history spread over 30 days. Do not upload real invoices.")}</p>
+  );
+
   return (
     <AppCtx.Provider value={ctx}>
-      <Ambient calm={route.tab === "review"} />
-      <div className="topbar"><button aria-label={t("Open menu")} onClick={() => setOpen(true)}>☰</button>invoice-desk</div>
-      <div className="shell">
+      <Ambient calm={rail} />
+      {/* phones: a top bar with the mark, the page and search; the full menu opens as a sheet from More */}
+      <header className="m-top">
+        <LogoMark size={26} /><b className="m-title">{t(page.label)}</b>
+        <button className="btn ghost icon" onClick={() => setCmdk(true)} aria-label={t("Search or jump to…")}><Icon name="search" /></button>
+        <button className="btn ghost icon" onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label={t("Switch language")}><Icon name="globe" /></button>
+      </header>
+      <div className={`shell${rail ? " rail" : ""}`}>
+        {open && <div className="side-scrim" onClick={() => setOpen(false)} />}
         <aside className={`side ${open ? "open" : ""}`} aria-label={t("Main")}>
-          <div className="brand"><LogoMark />invoice-desk</div>
-          <nav className="nav">
-            {TABS.map((tab) => (
-              <button key={tab.id} aria-current={route.tab === tab.id ? "page" : undefined} onClick={() => go(tab.id)}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.icon} /></svg>
-                {t(tab.label)}{tab.id === "review" && queue > 0 && <span className="count" aria-label={t("{n} waiting", { n: queue })}>{queue}</span>}
-              </button>
-            ))}
-          </nav>
+          <div className="brand"><LogoMark /><span className="brand-name">invoice-desk</span></div>
+          {rail && <button className="btn ghost icon rail-only rail-search" onClick={() => setCmdk(true)} aria-label={t("Search or jump to (Ctrl+K)")} title="Ctrl+K"><Icon name="search" /></button>}
+          <nav className="nav" aria-label={t("Pages")}>{TABS.map(navItem)}</nav>
           <div className="side-foot">
-            <div className="who">{name} · {t(ROLE_LABEL[role])}</div>
-            <div className="row">
-              <button className="chip" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={t("Switch theme")}>{theme === "dark" ? `☀ ${t("Light")}` : `☾ ${t("Dark")}`}</button>
-              <button className="chip" onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label={t("Switch language")}>{lang === "en" ? "العربية" : "English"}</button>
-              <button className="chip" onClick={logout}>{t("Sign out")}</button>
-            </div>
+            {rail && <button className="btn ghost icon rail-only" onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label={t("Switch language")} title={otherLang}><Icon name="globe" /></button>}
+            <span className="avatar" aria-hidden="true">{initials}</span>
+            <div className="who grow"><b dir="auto">{name}</b><span className="muted small">{t(ROLE_LABEL[role])}</span></div>
+            <button className="btn ghost icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={themeLabel} title={themeLabel}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
+            <button className="btn ghost icon" onClick={logout} aria-label={t("Sign out")} title={t("Sign out")}><Icon name="logout" flip /></button>
           </div>
         </aside>
-        <main className="main" id="main">
-          {/* "Resets on restart" is only true when the database lives in memory */}
-          {health.demo && <p className="demo-note" role="note">{health.inMemory ? t("Demo with sample data, sample history spread over 30 days. Resets on restart. Do not upload real invoices.") : t("Demo with sample data, sample history spread over 30 days. Do not upload real invoices.")}</p>}
-          {view}
-        </main>
+        <div className="main-col">
+          {!rail && (
+            <header className="top">
+              <div className="crumbs"><Icon name={page.icon} /><b>{t(page.label)}</b></div>
+              <button className="kbar" onClick={() => setCmdk(true)} aria-keyshortcuts="Control+K">
+                <Icon name="search" size={16} /><span>{t("Search or jump to…")}</span><span className="keys2" dir="ltr"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+              </button>
+              {health.demo && <span className="sample-tag">{t("Sample data")}</span>}
+              <button className="btn ghost small" onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label={t("Switch language")}><Icon name="globe" size={16} /><span lang={lang === "en" ? "ar" : "en"}>{otherLang}</span></button>
+            </header>
+          )}
+          <main className={`main${rail ? " main-rail" : ""}`} id="main">
+            {demoNote}
+            {view}
+          </main>
+        </div>
       </div>
+      <nav className="m-nav" aria-label={t("Main pages")}>
+        {MOBILE_NAV.map((x) => (
+          <button key={x.id} aria-current={route.tab === x.id ? "page" : undefined} className={x.id === "intake" ? "up" : undefined} onClick={() => go(x.id)}>
+            <Icon name={x.icon} /><span>{t(x.label)}</span>
+            {x.id === "review" && queue > 0 && <span className="count" aria-label={t("{n} waiting", { n: queue })}>{queue}</span>}
+          </button>
+        ))}
+        <button onClick={() => setOpen(true)} aria-expanded={open}><Icon name="more" /><span>{t("More")}</span></button>
+      </nav>
+      <CommandBar open={cmdk} setOpen={setCmdk} pages={TABS} actions={actions} />
       {toastMsg && <div className={`toast notice ${toastMsg.kind === "err" ? "err" : "ok"}`} role="status">{t(toastMsg.msg)}</div>}
     </AppCtx.Provider>
   );

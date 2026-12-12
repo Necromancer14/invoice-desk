@@ -122,6 +122,22 @@ with sync_playwright() as pw:
             page.wait_for_selector(".cp-rec")
             page.locator(".cp-steps summary").click()
             axe(page, f"review copilot {lang}/{theme}")
+            # the Ctrl+K command bar, open with its waiting invoices listed
+            page.evaluate("location.hash = '#/dashboard'")
+            page.keyboard.press("Control+k")
+            page.wait_for_selector(".cmdk .cmdk-item")
+            page.wait_for_timeout(500)  # past the fade-in, or axe measures half-faded text
+            axe(page, f"command bar {lang}/{theme}")
+            page.keyboard.press("Escape")
+            # a phone: the bottom bar, then the sheet opened by More
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_timeout(400)
+            axe(page, f"phone dashboard {lang}/{theme}")
+            page.locator(".m-nav button").last.click()
+            page.wait_for_timeout(350)
+            axe(page, f"phone sheet {lang}/{theme}")
+            page.keyboard.press("Escape")
+            page.set_viewport_size({"width": 1360, "height": 860})
     page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light'); location.reload()")
     page.wait_for_selector(".nav")
     keyboard(page)

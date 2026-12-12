@@ -667,13 +667,76 @@ def hover_motion(page: Page) -> None:
     item.hover()
     page.wait_for_timeout(400)
     check("sidebar item glows under the pointer", float(item.evaluate("e => getComputedStyle(e, '::after').opacity")) > 0)
-    chip = page.locator(".side-foot .chip").first
-    chip.hover()
+    foot = page.locator(".side-foot .btn").first
+    foot.hover()
     page.wait_for_timeout(250)
-    check("chip lifts on hover", chip.evaluate("e => getComputedStyle(e).transform").endswith("-1.5)"))
+    check("sidebar footer button lifts on hover", foot.evaluate("e => getComputedStyle(e).transform").endswith("-1.5)"))
 
 
-CHECKS = [ambient_light, hover_motion, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+def app_layout(page: Page) -> None:
+    """Ctrl+K opens the command bar and returns focus when closed; G then a letter jumps; the review route shows
+    the icon rail; on a phone the bottom bar and the sheet work and the sheet is not hidden under the bars."""
+    sign_in(page)
+    load_samples(page, ["inv-003.txt", "inv-089.txt"])
+    page.evaluate("location.hash = '#/dashboard'")
+    kbar = page.locator(".kbar")
+    kbar.focus()
+    page.keyboard.press("Control+k")
+    dialog = page.get_by_role("dialog", name="Command bar")
+    expect(dialog).to_be_visible()
+    check("Ctrl+K opens the command bar with the search focused",
+          page.evaluate("document.activeElement.getAttribute('role')") == "combobox")
+    page.keyboard.type("rul")
+    check("typing filters the command bar", page.locator(".cmdk-item").count() == 1, str(page.locator(".cmdk-item").all_inner_texts()))
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    check("Escape closes the command bar and focus goes back", page.evaluate("document.activeElement.classList.contains('kbar')"))
+    page.keyboard.press("Control+k")
+    page.wait_for_function("document.activeElement.getAttribute('role') === 'combobox'")
+    page.keyboard.type("rul")
+    page.wait_for_timeout(200)
+    check("the command bar opens empty again", page.locator(".cmdk-item").count() == 1,
+          f"{page.locator('.cmdk-in input').input_value()!r} {page.locator('.cmdk-item').all_inner_texts()}")
+    page.keyboard.press("Enter")
+    page.wait_for_function("location.hash.startsWith('#/rules')")
+    check("Enter opens the chosen page", True)
+    page.keyboard.press("Control+k")
+    page.wait_for_function("document.querySelectorAll('.cmdk-item').length > 2")
+    check("an empty command bar lists invoices waiting", page.locator(".cmdk-group", has_text="Waiting invoices").count() == 1)
+    page.keyboard.press("Escape")
+    page.locator("body").click(position={"x": 700, "y": 600})
+    page.keyboard.press("g")
+    page.keyboard.press("n")
+    page.wait_for_function("location.hash.startsWith('#/runs')")
+    check("G then N jumps to Runs", True)
+    page.evaluate("location.hash = '#/review'")
+    expect(page.locator(".shell.rail")).to_be_visible()
+    check("the review route shows the sidebar as an icon rail", page.locator(".side").bounding_box()["width"] < 100)
+    waiting = len(api(page, "GET", "/review/queue", None)["body"])
+    check("the rail keeps the waiting count", page.locator(".nav .count").inner_text() == str(waiting), str(waiting))
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.evaluate("location.hash = '#/dashboard'")
+    expect(page.locator(".m-nav")).to_be_visible()
+    check("phone: the top bar is replaced by a compact one", page.locator("header.top").count() == 0 or not page.locator("header.top").is_visible())
+    page.locator(".m-nav button", has_text="Runs").click()
+    page.wait_for_function("location.hash.startsWith('#/runs')")
+    page.locator(".m-nav button", has_text="More").click()
+    foot = page.locator(".side-foot")
+    page.wait_for_timeout(350)
+    box = foot.bounding_box()
+    hit = page.evaluate("([x, y]) => !!document.elementFromPoint(x, y)?.closest('.side-foot')", [box["x"] + 20, box["y"] + box["height"] / 2])
+    check("phone: the sheet's account footer is not hidden under the bottom bar", hit)
+    page.locator(".side .nav button", has_text="Settings").click()
+    page.wait_for_function("location.hash.startsWith('#/settings')")
+    try:
+        expect(page.locator(".side-scrim")).to_have_count(0, timeout=2000)
+        closed = True
+    except AssertionError:
+        closed = False
+    check("phone: the sheet closes after choosing a page", closed)
+
+
+CHECKS = [ambient_light, hover_motion, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":
