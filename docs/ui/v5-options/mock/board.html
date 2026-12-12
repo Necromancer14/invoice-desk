@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>invoice-desk v5 option board</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mock.css">
+<style>
+  /* the board itself is neutral so the option's own colours carry the frames */
+  html, body { height: auto; }
+  body.board { background: #E9E9E6; color: #191A1A; font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", sans-serif; margin: 0; }
+  .b-wrap { width: 1600px; margin: 0 auto; padding: 48px 56px 64px; display: grid; gap: 36px; }
+  .b-head { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; }
+  .b-head h1 { margin: 0; font-size: 44px; letter-spacing: -0.02em; line-height: 1.05; }
+  .b-head p { margin: 10px 0 0; font-size: 19px; color: #3f4241; max-width: 900px; }
+  .b-tag { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: #5b5f5d; }
+  .b-row { display: grid; gap: 24px; }
+  .b-2 { grid-template-columns: 1fr 1fr; }
+  .b-frame { background: #fff; border-radius: 14px; padding: 10px; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 20px 50px -20px rgb(0 0 0 / .3); }
+  .b-frame img { display: block; width: 100%; border-radius: 6px; }
+  .b-cap { font-size: 14px; color: #4a4e4c; margin: 10px 4px 2px; }
+  .b-phones { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; }
+  .b-phones .b-frame { border-radius: 28px; padding: 8px; background: #111; }
+  .b-phones .b-frame img { border-radius: 21px; }
+  .b-card { background: #fff; border-radius: 14px; padding: 22px 24px; box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
+  .b-card h2 { margin: 0 0 12px; font-size: 18px; }
+  .b-card ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 7px; font-size: 15px; color: #2c2f2e; }
+  .sw { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
+  .sw div { border-radius: 10px; height: 64px; padding: 8px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 11px; font-weight: 600; border: 1px solid rgb(0 0 0 / .08); }
+  .sw span { font-family: ui-monospace, Consolas, monospace; font-weight: 400; opacity: .85; }
+  .spec { border-radius: 12px; padding: 22px 24px; display: grid; gap: 6px; }
+  .spec .big { font-size: var(--t-total); line-height: 1.05; }
+  .spec .hero { font-size: var(--t-hero); line-height: 1; }
+</style>
+</head>
+<body class="board">
+<div class="b-wrap" id="b"></div>
+<script>
+const P = new URLSearchParams(location.search), opt = P.get("opt") || "nakheel";
+const mode = opt === "nakheel" ? "dark" : "light";
+document.documentElement.dataset.option = opt;
+const NOTES = {
+  ledger: {
+    tag: "Option 1 · the calm one",
+    type: ["IBM Plex Sans and IBM Plex Sans Arabic, both already bundled: no new font files.", "Figures in 600 weight with tabular digits; the invoice total at 40 px, the hero figure at 60 px.",
+      "Depth from hairline rules and flat panels with a 1 px shadow; corners 8 to 10 px.", "Arabic set 1 px larger with taller line height so it never looks smaller than the English."],
+    motion: ["Short 150 ms fades; nothing moves more than 8 px.", "Totals count up once over 650 ms; tabular digits keep the width still.", "Each failed check pulses once (a single ring) when the invoice opens, then stays still.",
+      "Clicking a check scrolls the original to the spot and draws the highlight around it.", "Approve: the row slides out of the queue and collapses in 300 ms, the next invoice opens, Undo stays for 8 s.", "Reduced motion: all of it becomes instant; the highlight still appears."],
+  },
+  harbor: {
+    tag: "Option 2 · the private bank",
+    type: ["Segoe UI Variable here as a stand-in for a neutral grotesk (Inter would need a download, so it is not used without your go-ahead), paired with IBM Plex Sans Arabic.",
+      "Light 350-weight numerals at statement size: 46 px totals, a 72 px hero figure.", "Softer, deeper shadows and 14 px corners; navy only for actions and selection.", "Command bar and mobile bars use glass; every line of text sits on an opaque surface."],
+    motion: ["220 ms ease-out slides: panels rise 8 px and fade in with a 40 ms stagger.", "Totals and tiles count up once over 650 ms.", "Each failed check pulses once when the invoice opens.",
+      "Clicking a check glides the original to the spot; the highlight scales in from 106%.", "Approve: the row slides out and collapses, the next invoice opens, Undo for 8 s.", "Reduced motion: instant, highlight kept."],
+  },
+  nakheel: {
+    tag: "Option 3 · the showcase",
+    type: ["Bahnschrift here as a stand-in for an open DIN-style face (would need a download, so only with your go-ahead) for figures: condensed, tabular, 54 px totals and an 84 px hero.",
+      "IBM Plex Sans Arabic 700 for Arabic headings, Plex Sans for body text.", "Dark first: four layered surfaces, a 1 px inner highlight on panels, a thin gold line under the decision area, a soft glow under Approve.",
+      "Glass only on the command bar backdrop and the mobile bars; text always on opaque surfaces, so the contrast figures hold."],
+    motion: ["260 ms with a slight overshoot: panels arrive 8 px up with a 40 ms stagger, so the screen settles rather than snaps.", "The hero figure and totals count up once over 650 ms.",
+      "Each failed check pulses once, in its own colour, when the invoice opens.", "Clicking a check: the original glides to the spot, the rest of the page dims slightly and a gold ring draws around the IBAN line, QR code or total, with a label naming the check.",
+      "Approve: the row slides out and collapses, the next invoice slides in, Undo for 8 s.", "Reduced motion: instant, highlight and dim kept."],
+  },
+};
+const n = NOTES[opt], img = (f) => `../${opt}/${f}.png`;
+const frame = (f, cap) => `<div><div class="b-frame"><img src="${img(f)}" alt=""></div>${cap ? `<div class="b-cap">${cap}</div>` : ""}</div>`;
+fetch("../tokens.json").then((r) => r.json()).then((T) => {
+  const t = T[opt];
+  const KEYS = ["bg", "surface", "text", "brand", "ok", "warn", "bad", "risk"];
+  const LABEL = { bg: "Background", surface: "Surface", text: "Text", brand: "Brand", ok: "Approved", warn: "Review", bad: "Rejected", risk: "High risk" };
+  const sw = (m) => `<div class="sw">${KEYS.map((k) => { const c = t[m][k], dark = ["text", "brand", "ok", "warn", "bad", "risk"].includes(k) === (m === "light");
+    return `<div style="background:${c};color:${dark ? "#fff" : "#111"}">${LABEL[k]}<span>${c}</span></div>`; }).join("")}</div>`;
+  document.getElementById("b").innerHTML = `
+    <div class="b-head"><div><div class="b-tag">${n.tag}</div><h1>${t.name}</h1><p>${t.feel}</p></div><div class="b-tag">invoice-desk v5 · design option · sample data</div></div>
+    <div class="b-row">${frame(`review-desktop-${mode}-en`, "Review, desktop 1440: the page never scrolls. Queue, original and panel scroll on their own. Decision sits next to the total; the failed IBAN check is pointing at the IBAN line on the original.")}</div>
+    <div class="b-row b-2">${frame(`review-desktop-${mode}-ar`, "Arabic, right to left. The original stays left to right, as the document is.")}${frame(`review-desktop-${mode === "dark" ? "light" : "dark"}-en`, `The same screen in ${mode === "dark" ? "light" : "dark"} mode.`)}</div>
+    <div class="b-row b-2">${frame(`dashboard-desktop-${mode}-en`, "Dashboard: greeting and the one sentence that matters, period controls on the same line at desktop width.")}${frame(`dashboard-desktop-cmdk-${mode}-en`, "Ctrl+K command bar: jump to a page, an invoice or an action.")}</div>
+    <div class="b-phones">
+      ${frame(`review-mobile-${mode}-en`, "Mobile review: Document tab, highlight kept, sticky Approve and Reject.")}
+      ${frame(`review-mobile-checks-${mode}-en`, "Checks tab.")}
+      ${frame(`review-mobile-drawer-${mode}-ar`, "Queue as a drawer (Arabic: opens from the right).")}
+      ${frame(`dashboard-mobile-${mode}-en`, "Dashboard: text full width, period buttons on their own row.")}
+      ${frame(`dashboard-mobile-${mode}-ar`, "Dashboard, Arabic.")}
+    </div>
+    <div class="b-row b-2">
+      <div class="b-card"><h2>Colour tokens (light, then dark)</h2>${sw("light")}<div style="height:10px"></div>${sw("dark")}<p class="b-cap">Every text and control pair passes WCAG AA in both modes: see contrast.md.</p></div>
+      <div class="b-card spec" style="background:var(--surface);color:var(--text)" data-mode="${mode}" data-option="${opt}">
+        <div class="eyebrow">Type</div>
+        <div class="dc-name" style="font-size:var(--t-h1)">Sahara Fleet Rentals · صحارى لتأجير الأساطيل</div>
+        <div><span class="num big">318,781.43</span> <span class="muted">SAR</span> &nbsp; <span class="num hero">45%</span></div>
+        <div>Invoices the rules could not settle on their own. <span lang="ar">فواتير لم تتمكن القواعد من البت فيها تلقائيًا.</span></div>
+      </div>
+    </div>
+    <div class="b-row b-2"><div class="b-card"><h2>Type and depth</h2><ul>${n.type.map((x) => `<li>${x}</li>`).join("")}</ul></div>
+      <div class="b-card"><h2>Motion (see motion.webm)</h2><ul>${n.motion.map((x) => `<li>${x}</li>`).join("")}</ul></div></div>`;
+  document.body.dataset.ready = "1";
+});
+</script>
+</body>
+</html>
