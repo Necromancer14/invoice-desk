@@ -14,9 +14,11 @@ from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
 
-BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8123") + "/docs/ui/v5-options/mock/index.html"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--only=")]
+ONLY = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--only=")]
+BASE = (ARGS[0] if ARGS else "http://127.0.0.1:8123") + "/docs/ui/v5-options/mock/index.html"
 OUT = Path("docs/ui/v5-options")
-OPTIONS = ("ledger", "harbor", "nakheel")
+OPTIONS = tuple(o for o in ("ledger", "harbor", "nakheel") if not ONLY or o in ONLY)  # --only=nakheel re-renders one option
 SIZES = {"desktop": (1440, 900), "mobile": (390, 844)}
 problems: list[str] = []
 
@@ -57,15 +59,25 @@ with sync_playwright() as pw:
                     tail = f"{device}-{mode}-{lang}"
                     shoot(page, f"review-{tail}", device, opt=opt, mode=mode, lang=lang, screen="review", state="hl:iban")
                     shoot(page, f"dashboard-{tail}", device, opt=opt, mode=mode, lang=lang, screen="dashboard")
-            # extra states, in the mode each option is strongest in
-            mode = "dark" if opt == "nakheel" else "light"
-            for lang in ("en", "ar"):
+            # extra states: Ledger and Harbor in light; Nakheel in both, since light is what customers use daily
+            for mode, lang in [(m, lg) for m in (("light", "dark") if opt == "nakheel" else ("light",)) for lg in ("en", "ar")]:
                 if device == "mobile":
                     shoot(page, f"review-mobile-checks-{mode}-{lang}", device, opt=opt, mode=mode, lang=lang, screen="review", state="tab:checks,hl:iban")
                     shoot(page, f"review-mobile-drawer-{mode}-{lang}", device, opt=opt, mode=mode, lang=lang, screen="review", state="drawer")
                 else:
                     shoot(page, f"dashboard-desktop-cmdk-{mode}-{lang}", device, opt=opt, mode=mode, lang=lang, screen="dashboard", state="cmdk")
                     shoot(page, f"review-desktop-total-{mode}-{lang}", device, opt=opt, mode=mode, lang=lang, screen="review", state="hl:total")
+            if device == "desktop":  # how much room the decision leaves, and how much of the queue shows
+                page.goto(url(still="1", device=device, opt=opt, mode="light", lang="en", screen="review"))
+                page.wait_for_function("document.fonts.status === 'loaded'")
+                m = page.evaluate("""() => {
+                    const h = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().height) : null; };
+                    const pane = document.querySelector('.q .pane, .nk-q .pane').getBoundingClientRect();
+                    const rows = [...document.querySelectorAll('.q-item, .nk-qi')].filter((r) => r.getBoundingClientRect().bottom <= pane.bottom).length;
+                    return { decision: h('.decide, .nk-decide'), below_tabs: h('.sp-scroll, .nk-scroll'), queue_rows_visible: rows,
+                             paper_zoom: document.querySelector('.paper').style.zoom || '1' };
+                }""")
+                print("measured", opt, m)
             page.close()
             print("saved", opt, device)
 
@@ -73,10 +85,10 @@ with sync_playwright() as pw:
         vid_dir = OUT / opt / "_video"
         ctx = browser.new_context(viewport={"width": 1440, "height": 900}, record_video_dir=str(vid_dir), record_video_size={"width": 1440, "height": 900})
         page = ctx.new_page()
-        page.goto(url(opt=opt, mode="dark" if opt == "nakheel" else "light", lang="en", screen="review"))
+        page.goto(url(opt=opt, mode="light", lang="en", screen="review"))
         page.wait_for_timeout(1400)
         page.locator('[data-check="total"]').click(); page.wait_for_timeout(1300)
-        page.locator('[data-check="iban"]').click(); page.wait_for_timeout(1500)
+        page.locator('[data-check="iban"]').first.click(); page.wait_for_timeout(1500)  # Nakheel: the verdict's link
         page.keyboard.press("Control+k"); page.wait_for_timeout(1300)
         page.keyboard.press("Escape"); page.wait_for_timeout(500)
         page.keyboard.press("a"); page.wait_for_timeout(1800)

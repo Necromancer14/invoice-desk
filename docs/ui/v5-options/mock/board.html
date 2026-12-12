@@ -5,6 +5,7 @@
 <title>invoice-desk v5 option board</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="nakheel.css">
 <style>
   /* the board itself is neutral so the option's own colours carry the frames */
   html, body { height: auto; }
@@ -37,7 +38,7 @@
 <div class="b-wrap" id="b"></div>
 <script>
 const P = new URLSearchParams(location.search), opt = P.get("opt") || "nakheel";
-const mode = opt === "nakheel" ? "dark" : "light";
+const mode = "light";
 document.documentElement.dataset.option = opt;
 const NOTES = {
   ledger: {
@@ -55,13 +56,21 @@ const NOTES = {
       "Clicking a check glides the original to the spot; the highlight scales in from 106%.", "Approve: the row slides out and collapses, the next invoice opens, Undo for 8 s.", "Reduced motion: instant, highlight kept."],
   },
   nakheel: {
-    tag: "Option 3 · the showcase",
-    type: ["Bahnschrift here as a stand-in for an open DIN-style face (would need a download, so only with your go-ahead) for figures: condensed, tabular, 54 px totals and an 84 px hero.",
-      "IBM Plex Sans Arabic 700 for Arabic headings, Plex Sans for body text.", "Dark first: four layered surfaces, a 1 px inner highlight on panels, a thin gold line under the decision area, a soft glow under Approve.",
-      "Glass only on the command bar backdrop and the mobile bars; text always on opaque surfaces, so the contrast figures hold."],
-    motion: ["260 ms with a slight overshoot: panels arrive 8 px up with a 40 ms stagger, so the screen settles rather than snaps.", "The hero figure and totals count up once over 650 ms.",
-      "Each failed check pulses once, in its own colour, when the invoice opens.", "Clicking a check: the original glides to the spot, the rest of the page dims slightly and a gold ring draws around the IBAN line, QR code or total, with a label naming the check.",
-      "Approve: the row slides out and collapses, the next invoice slides in, Undo for 8 s.", "Reduced motion: instant, highlight and dim kept."],
+    tag: "Option 3 · the showcase · revision 2",
+    type: ["Bahnschrift here as a stand-in for an open DIN-style face (would need a download, so only with your go-ahead) for figures: condensed, tabular, 42 px totals, 84 px hero.",
+      "IBM Plex Sans Arabic for Arabic, Plex Sans for body text. The verdict is set in 15 px medium: the first thing read on the panel.",
+      "Depth from three planes only: page, floating panel, paper. Panels have no borders in light mode, a 1 px hairline in dark.",
+      "Glass only on the command bar backdrop and the mobile bars; text always on opaque surfaces."],
+    motion: ["260 ms with a slight overshoot: the panel content arrives 8 px up with a 40 ms stagger.", "The total counts up once over 650 ms.",
+      "The high-risk check pulses once in a coral tint when the invoice opens; others stay still.", "Show on invoice (in the verdict or on a check): the original glides to the spot, the page dims slightly, a gold ring and label draw around the IBAN line, QR code or total.",
+      "Approve: the row slides out and collapses, the next invoice slides in, Undo for 8 s. Reject or Add note reveals the note.", "Reduced motion: instant, highlight kept."],
+    changes: ["One accent: emerald only for Approve, the primary button and selection. The pink is gone; deep coral is the single high-risk colour.",
+      "Status is quiet: Needs review is a small dot and muted text; sends to review is muted text; severity is a dot, not a pill. Gold only rings the invoice.",
+      "The verdict leads the panel: one plain sentence from the most important failed check, with Show on invoice.",
+      "Compact decision: 42 px total with subtotal, VAT and due date on one line; 44 px buttons; the note hidden until Reject or Add note; shortcuts on one line.",
+      "Fewer borders: page-coloured chrome, one floating panel, checks as rows, copilot and fields without boxes.",
+      "The original fills its pane (scaled to fit, about 112% at 1440 wide) instead of sitting in a grey margin; queue rows are two lines, so all 9 show.",
+      "Dashboard: neutral charts and sparklines, amber kept for what waits, tiles merged into one strip; light mode is the default view."],
   },
 };
 const n = NOTES[opt], img = (f) => `../${opt}/${f}.png`;
@@ -93,6 +102,7 @@ fetch("../tokens.json").then((r) => r.json()).then((T) => {
         <div>Invoices the rules could not settle on their own. <span lang="ar">فواتير لم تتمكن القواعد من البت فيها تلقائيًا.</span></div>
       </div>
     </div>
+    ${n.changes ? `<div class="b-card"><h2>What changed in revision 2</h2><ul>${n.changes.map((x) => `<li>${x}</li>`).join("")}</ul></div>` : ""}
     <div class="b-row b-2"><div class="b-card"><h2>Type and depth</h2><ul>${n.type.map((x) => `<li>${x}</li>`).join("")}</ul></div>
       <div class="b-card"><h2>Motion (see motion.webm)</h2><ul>${n.motion.map((x) => `<li>${x}</li>`).join("")}</ul></div></div>`;
   document.body.dataset.ready = "1";

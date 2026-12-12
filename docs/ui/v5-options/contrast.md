@@ -33,6 +33,9 @@ Warm paper and deep teal ink: the quiet confidence of a well-kept book of accoun
 | `onBad` on `badSolid` | Reject button (needs 4.5) | 6.64 | 6.57 |
 | `risk` on `riskBg` | High risk badge (needs 4.5) | 7.90 | 7.43 |
 | `risk` on `surface` | High risk text (needs 4.5) | 9.54 | 8.06 |
+| `text` on `riskBg` | text inside a high-risk verdict (needs 4.5) | 14.21 | 13.84 |
+| `text` on `brandSoft` | text in a selected row (needs 4.5) | 14.44 | 12.14 |
+| `muted` on `brandSoft` | muted text in a selected row (needs 4.5) | 5.08 | 5.36 |
 | `onRisk` on `riskSolid` | High risk solid badge (needs 4.5) | 9.54 | 6.57 |
 | `lineStrong` on `surface` | input and control borders (needs 3.0) | 3.44 | 3.40 |
 | `lineStrong` on `bg` | control borders on the page (needs 3.0) | 3.10 | 3.66 |
@@ -74,6 +77,9 @@ Cool slate and deep navy, light numerals on clean white: the composure of a priv
 | `onBad` on `badSolid` | Reject button (needs 4.5) | 5.87 | 6.37 |
 | `risk` on `riskBg` | High risk badge (needs 4.5) | 6.74 | 7.28 |
 | `risk` on `surface` | High risk text (needs 4.5) | 8.02 | 8.00 |
+| `text` on `riskBg` | text inside a high-risk verdict (needs 4.5) | 15.11 | 13.76 |
+| `text` on `brandSoft` | text in a selected row (needs 4.5) | 15.18 | 12.56 |
+| `muted` on `brandSoft` | muted text in a selected row (needs 4.5) | 4.91 | 5.31 |
 | `onRisk` on `riskSolid` | High risk solid badge (needs 4.5) | 8.02 | 6.26 |
 | `lineStrong` on `surface` | input and control borders (needs 3.0) | 3.44 | 3.19 |
 | `lineStrong` on `bg` | control borders on the page (needs 3.0) | 3.15 | 3.41 |
@@ -87,41 +93,44 @@ Cool slate and deep navy, light numerals on clean white: the composure of a priv
 
 ## Nakheel (showcase)
 
-Night ink, emerald light and a thin line of date-palm gold: premium and fast, but every figure still reads like a statement.
+Quiet neutrals, one emerald for action and selection, one deep coral for risk, and gold only where the invoice is pointed at: a statement, not a dashboard.
 
 | Pair | Use | Light | Dark |
 |---|---|---|---|
-| `text` on `bg` | body text on the page (needs 4.5) | 16.66 | 17.87 |
-| `text` on `surface` | body text on a panel (needs 4.5) | 18.67 | 16.75 |
-| `text` on `raised` | text on a raised layer (menus, command bar) (needs 4.5) | 18.67 | 14.80 |
-| `text2` on `surface` | secondary text on a panel (needs 4.5) | 10.11 | 11.45 |
-| `muted` on `bg` | muted text on the page (needs 4.5) | 5.48 | 7.24 |
-| `muted` on `surface` | muted text on a panel (needs 4.5) | 6.14 | 6.79 |
-| `muted` on `surface2` | muted text on a sunken row (needs 4.5) | 5.78 | 6.44 |
-| `muted` on `raised` | muted text on a raised layer (needs 4.5) | 6.14 | 6.00 |
+| `text` on `bg` | body text on the page (needs 4.5) | 16.80 | 17.87 |
+| `text` on `surface` | body text on a panel (needs 4.5) | 18.51 | 16.75 |
+| `text` on `raised` | text on a raised layer (menus, command bar) (needs 4.5) | 18.51 | 14.80 |
+| `text2` on `surface` | secondary text on a panel (needs 4.5) | 9.92 | 11.45 |
+| `muted` on `bg` | muted text on the page (needs 4.5) | 5.40 | 7.24 |
+| `muted` on `surface` | muted text on a panel (needs 4.5) | 5.95 | 6.79 |
+| `muted` on `surface2` | muted text on a sunken row (needs 4.5) | 5.59 | 6.44 |
+| `muted` on `raised` | muted text on a raised layer (needs 4.5) | 5.95 | 6.00 |
 | `brand` on `surface` | link text (needs 4.5) | 7.68 | 9.72 |
-| `brandInk` on `brandSoft` | selected item text (needs 4.5) | 8.09 | 10.80 |
+| `brandInk` on `brandSoft` | selected item text (needs 4.5) | 8.16 | 10.80 |
 | `onBrand` on `brand` | primary button (needs 4.5) | 7.68 | 9.84 |
 | `onBrand` on `brandHover` | primary button, hover (needs 4.5) | 10.29 | 11.48 |
 | `accent` on `surface` | accent text (needs 4.5) | 5.40 | 9.45 |
-| `ok` on `okBg` | Approved badge (needs 4.5) | 5.77 | 8.70 |
-| `ok` on `surface` | Approved text (needs 4.5) | 6.66 | 10.83 |
+| `ok` on `okBg` | Approved badge (needs 4.5) | 5.82 | 8.74 |
+| `ok` on `surface` | Approved text (needs 4.5) | 6.66 | 10.24 |
 | `onOk` on `okSolid` | Approve button (needs 4.5) | 5.37 | 7.99 |
-| `warn` on `warnBg` | Needs review badge (needs 4.5) | 6.01 | 8.44 |
-| `warn` on `surface` | Needs review text (needs 4.5) | 6.89 | 10.40 |
-| `onWarn` on `warnSolid` | text on a review fill (needs 4.5) | 4.85 | 8.29 |
-| `bad` on `badBg` | Rejected badge (needs 4.5) | 5.71 | 7.00 |
-| `bad` on `surface` | Rejected text (needs 4.5) | 6.80 | 7.90 |
-| `onBad` on `badSolid` | Reject button (needs 4.5) | 6.51 | 6.22 |
-| `risk` on `riskBg` | High risk badge (needs 4.5) | 7.24 | 7.24 |
-| `risk` on `surface` | High risk text (needs 4.5) | 8.79 | 8.32 |
-| `onRisk` on `riskSolid` | High risk solid badge (needs 4.5) | 8.79 | 6.09 |
+| `warn` on `warnBg` | Needs review badge (needs 4.5) | 5.91 | 8.75 |
+| `warn` on `surface` | Needs review text (needs 4.5) | 6.77 | 10.42 |
+| `onWarn` on `warnSolid` | text on a review fill (needs 4.5) | 5.51 | 7.77 |
+| `bad` on `badBg` | Rejected badge (needs 4.5) | 6.34 | 7.55 |
+| `bad` on `surface` | Rejected text (needs 4.5) | 7.34 | 8.39 |
+| `onBad` on `badSolid` | Reject button (needs 4.5) | 5.75 | 6.71 |
+| `risk` on `riskBg` | High risk badge (needs 4.5) | 5.28 | 7.15 |
+| `risk` on `surface` | High risk text (needs 4.5) | 6.10 | 8.38 |
+| `text` on `riskBg` | text inside a high-risk verdict (needs 4.5) | 16.00 | 14.29 |
+| `text` on `brandSoft` | text in a selected row (needs 4.5) | 15.94 | 13.44 |
+| `muted` on `brandSoft` | muted text in a selected row (needs 4.5) | 5.12 | 5.45 |
+| `onRisk` on `riskSolid` | High risk solid badge (needs 4.5) | 5.14 | 6.92 |
 | `lineStrong` on `surface` | input and control borders (needs 3.0) | 3.59 | 3.19 |
-| `lineStrong` on `bg` | control borders on the page (needs 3.0) | 3.20 | 3.40 |
+| `lineStrong` on `bg` | control borders on the page (needs 3.0) | 3.26 | 3.40 |
 | `focus` on `surface` | focus ring on a panel (needs 3.0) | 5.73 | 8.50 |
-| `focus` on `bg` | focus ring on the page (needs 3.0) | 5.11 | 9.07 |
-| `brand` on `bg` | brand fill on the page (needs 3.0) | 6.86 | 10.37 |
+| `focus` on `bg` | focus ring on the page (needs 3.0) | 5.20 | 9.07 |
+| `brand` on `bg` | brand fill on the page (needs 3.0) | 6.97 | 10.37 |
 | `okSolid` on `surface` | chart fill: approved (needs 3.0) | 5.37 | 7.88 |
-| `warnSolid` on `surface` | chart fill: review (needs 3.0) | 3.86 | 8.25 |
-| `badSolid` on `surface` | chart fill: rejected (needs 3.0) | 6.51 | 5.99 |
-| `riskSolid` on `surface` | chart fill: high risk (needs 3.0) | 8.79 | 5.91 |
+| `warnSolid` on `surface` | chart fill: review (needs 3.0) | 3.39 | 7.73 |
+| `badSolid` on `surface` | chart fill: rejected (needs 3.0) | 5.75 | 6.47 |
+| `riskSolid` on `surface` | chart fill: high risk (needs 3.0) | 5.14 | 6.73 |

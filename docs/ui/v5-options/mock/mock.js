@@ -41,6 +41,13 @@ const QUEUE = [
   { seller: "Al Waha Technology", no: "AWT-2026-0178", amt: 17367.47, cur: "SAR", fails: 1, age: L("13 hr ago", "منذ 13 ساعة") },
   { seller: "Gulf Horizon Consulting", no: "GHC-2026-0190", amt: 713.28, cur: "SAR", fails: 1, age: L("11 hr ago", "منذ 11 ساعة"), risk: true },
 ];
+// Nakheel v2 shows a fuller queue (9) to prove the tighter rows; the other options keep their 6.
+const NK = opt === "nakheel";
+if (NK) QUEUE.push(
+  { seller: "Tihama Office Supplies", no: "TOS-2026-0204", amt: 4210.5, cur: "SAR", fails: 1, age: L("9 hr ago", "منذ 9 ساعات") },
+  { seller: "نجد للصيانة والتشغيل", no: "NMC-2026-0311", amt: 28940, cur: "SAR", fails: 2, age: L("6 hr ago", "منذ 6 ساعات") },
+  { seller: "Qassim Medical Supply", no: "QMS-2026-0122", amt: 9875.25, cur: "SAR", fails: 1, age: L("2 hr ago", "منذ ساعتين") });
+const QN = QUEUE.length, RISKN = QUEUE.filter((q) => q.risk).length, BIGN = QUEUE.filter((q) => q.amt > 50000).length;
 const failsText = (k) => L(`${k} ${k === 1 ? "check" : "checks"} failed`, k === 1 ? "فحص واحد لم ينجح" : "فحصان لم ينجحا");
 
 const CHECKS = [
@@ -57,14 +64,15 @@ const PASSED = 16;
 
 // ---------- shared pieces ----------
 const NAV = [["dash", L("Dashboard", "لوحة المتابعة")], ["upload", L("Upload invoices", "رفع الفواتير")], ["runs", L("Runs", "العمليات")],
-  ["review", L("Review queue", "قائمة المراجعة"), 6], ["rules", L("Rules", "القواعد")], ["vendors", L("Vendors", "الموردون")],
+  ["review", L("Review queue", "قائمة المراجعة"), QN], ["rules", L("Rules", "القواعد")], ["vendors", L("Vendors", "الموردون")],
   ["eval", L("Evaluation", "التقييم")], ["audit", L("Audit log", "سجل التدقيق")], ["gear", L("Settings", "الإعدادات")]];
 
 function sidebar(active, rail) {
   return `<nav class="side ${rail ? "rail" : ""}" aria-label="${L("Main", "الرئيسية")}">
     <div class="brandmark"><span class="logo">${I("check", "s")}</span>${rail ? "" : "invoice-desk"}</div>
+    ${NK && rail ? `<button class="btn ghost icon nk-railsearch" data-open-cmdk aria-label="${L("Search or jump to (Ctrl+K)", "ابحث أو انتقل (Ctrl+K)")}" title="Ctrl+K">${I("search")}</button>` : ""}
     <div class="nav">${NAV.map(([ic, label, c]) => `<a href="#" class="${ic === active ? "on" : ""}" title="${label}">${I(ic)}${rail ? "" : `<span>${label}</span>`}${c ? `<span class="count">${c}</span>` : ""}</a>`).join("")}</div>
-    <div class="side-foot"><span class="avatar">NA</span>${rail ? "" : `<div class="grow"><b>${L("Noura", "نورة")}</b><div class="muted small">${L("Reviewer", "مراجِعة")}</div></div>`}
+    <div class="side-foot">${NK && rail ? `<button class="btn ghost sm icon" aria-label="${L("العربية", "English")}" title="${L("العربية", "English")}">${I("globe", "s")}</button>` : ""}<span class="avatar">NA</span>${rail ? "" : `<div class="grow"><b>${L("Noura", "نورة")}</b><div class="muted small">${L("Reviewer", "مراجِعة")}</div></div>`}
       <button class="btn ghost sm icon" aria-label="${L("Dark mode", "الوضع الداكن")}">${I("moon", "s")}</button></div>
   </nav>`;
 }
@@ -182,7 +190,7 @@ function queueList() {
 }
 
 function cmdk() {
-  const G = [[L("Jump to", "انتقل إلى"), [["review", L("Review queue", "قائمة المراجعة"), `<span class="pill warn">6</span><kbd>G</kbd><kbd>R</kbd>`, true], ["dash", L("Dashboard", "لوحة المتابعة"), `<kbd>G</kbd><kbd>D</kbd>`]]],
+  const G = [[L("Jump to", "انتقل إلى"), [["review", L("Review queue", "قائمة المراجعة"), `<span class="pill warn">${QN}</span><kbd>G</kbd><kbd>R</kbd>`, true], ["dash", L("Dashboard", "لوحة المتابعة"), `<kbd>G</kbd><kbd>D</kbd>`]]],
     [L("Invoices", "الفواتير"), [["doc", `Sahara Fleet Rentals · ${ltr("SFR-2026-0117")}`, `<span class="num">${ltr("318,781.43 SAR")}</span>`], ["doc", `Gulf Horizon Consulting · ${ltr("GHC-2026-0190")}`, `<span class="num">${ltr("713.28 SAR")}</span>`]]],
     [L("Actions", "إجراءات"), [["upload", L("Upload invoices", "رفع الفواتير"), `<kbd>U</kbd>`], ["globe", L("Switch to Arabic", "التبديل إلى الإنجليزية"), ""], ["moon", L("Dark mode", "الوضع الداكن"), ""]]]];
   return `<div class="cmdk-scrim" data-close-cmdk><div class="cmdk" role="dialog" aria-label="${L("Command bar", "شريط الأوامر")}">
@@ -250,6 +258,112 @@ function reviewMobile() {
   </div>`;
 }
 
+// ---------- Nakheel v2: verdict first, a compact decision, quiet status ----------
+/** One sentence, built from the most important failed check, with a link that points at the spot on the invoice. */
+function verdictNK() {
+  return `<div class="nk-verdict">
+    <p><span class="nk-vlabel"><span class="dot"></span>${L("High risk", "عالية الخطورة")}</span>
+      ${L("The bank account on this invoice is not the one in the vendor master. Verify it with the vendor before paying.",
+      "الحساب البنكي في هذه الفاتورة ليس المسجّل في سجل الموردين. تحقّق منه مع المورد قبل الدفع.")}
+      <button class="nk-link" data-check="iban">${I("locate", "s")}${L("Show on invoice", "اعرضه في الفاتورة")}</button></p>
+  </div>`;
+}
+function decisionNK() {
+  const s = QUEUE[0];
+  return `<section class="nk-decide enter" aria-label="${L("Decision", "القرار")}">
+    <div class="nk-row1"><span class="nk-status"><span class="dot"></span>${L("Needs review", "بحاجة إلى مراجعة")}</span>
+      <span class="nk-seller" dir="auto">${s.seller}</span>
+      <span class="nav-btns"><span class="muted small">${L(`1 of ${QN}`, `1 من ${QN}`)}</span><button class="btn ghost sm icon" aria-label="${L("Previous", "السابق")}" disabled>${I("chevL", "s", true)}</button><button class="btn ghost sm icon" aria-label="${L("Next", "التالي")}">${I("chevR", "s", true)}</button></span></div>
+    ${verdictNK()}
+    <div class="nk-total"><bdi dir="ltr" class="nk-amt">${n(318781.43, 2)}<span class="cur">SAR</span></bdi>
+      <span class="nk-split">${L("Subtotal", "قبل الضريبة")} <b>${ltr("277,201.24")}</b> · ${L("VAT 15%", "الضريبة 15%")} <b>${ltr("41,580.19")}</b> · ${L("due", "الاستحقاق")} <b>${ltr("15 Oct")}</b></span></div>
+    <div class="nk-btns"><button class="btn approve" data-approve>${I("check")}${L("Approve", "اعتماد")}<kbd>A</kbd></button><button class="btn nk-reject" data-reject>${L("Reject", "رفض")}<kbd>R</kbd></button>
+      <button class="btn ghost" data-addnote>${I("plus", "s")}${L("Add note", "إضافة ملاحظة")}</button></div>
+    <textarea class="note nk-note" hidden placeholder="${L("Note (required when rejecting)", "ملاحظة (مطلوبة عند الرفض)")}" aria-label="${L("Note", "ملاحظة")}"></textarea>
+    <div class="nk-keys"><kbd>J</kbd><kbd>K</kbd> ${L("move", "تنقّل")} <span>·</span> <kbd>A</kbd> ${L("approve", "اعتماد")} <span>·</span> <kbd>R</kbd> ${L("reject", "رفض")} <span>·</span> <bdi dir="ltr"><kbd>Ctrl</kbd> <kbd>K</kbd></bdi> ${L("commands", "الأوامر")}</div>
+  </section>`;
+}
+function checksNK(hl) {
+  const rows = CHECKS.map((c) => `<div class="nk-ck ${c.st} ${c.high ? "high" : ""} ${c.id === hl ? "on" : ""} ${c.st === "fail" ? "pulse" : ""}" data-check="${c.id}" role="button" tabindex="0">
+      <span class="nk-sev" aria-hidden="true"></span>
+      <div class="grow"><div class="nk-ck-name">${c.name}</div><div class="nk-why">${c.why}</div>
+        <div class="nk-meta">${c.high ? `<span class="nk-risk">${L("High risk", "عالية الخطورة")}</span><span>·</span>` : ""}<span>${c.st === "fail" ? c.effect : L("Could not run", "لم يُطبَّق")}</span>
+          <span class="nk-show">${I("locate", "s")}${c.id === hl ? L("Shown on invoice", "معروض في الفاتورة") : L("Show on invoice", "اعرضه في الفاتورة")}</span></div></div>
+    </div>`).join("");
+  return `${rows}<button class="nk-passed">${I("check", "s")}${L(`${PASSED} checks passed`, `${PASSED} فحصًا ناجحًا`)}${I("chevR", "s", true)}</button>`;
+}
+function fieldsNK() {
+  const F = [[L("Invoice number", "رقم الفاتورة"), "SFR-2026-0117"], [L("Issue date", "تاريخ الإصدار"), "2026-09-15"], [L("Seller VAT number", "الرقم الضريبي للبائع"), "382689849788753"],
+    [L("Buyer", "المشتري"), "Al Amal Clinics"], [L("Buyer VAT number", "الرقم الضريبي للمشتري"), null], [L("IBAN", "الآيبان"), "SA44 2000 0001 2345 6789 1234", "flag"], [L("PO number", "رقم أمر الشراء"), null]];
+  return `<dl class="nk-fields">${F.map(([k, v, f]) => `<div class="${f || ""}"><dt>${k}</dt><dd>${v == null ? `<span class="muted">${L("Missing", "غير موجود")}</span>` : ltr(v)}</dd></div>`).join("")}</dl>`;
+}
+function copilotNK() {
+  return `<div class="nk-copilot">
+    <div class="nk-eyebrow">${I("spark", "s")}${L("Copilot suggests · you decide", "المساعد يقترح · القرار لك")}</div>
+    <p class="nk-rec">${L("Hold and confirm the bank account before paying.", "أوقفها وتأكّد من الحساب البنكي قبل الدفع.")}</p>
+    <p class="muted">${L("Everything else checks out: totals add up, VAT is 15%, the QR code matches the invoice, and the seller matches the vendor master.",
+      "كل ما عدا ذلك سليم: المجاميع صحيحة، والضريبة 15%، ورمز QR يطابق الفاتورة، والبائع مطابق لسجل الموردين.")}</p>
+    <button class="btn ghost sm">${L("Ask a follow-up", "اطرح سؤالاً")}</button>
+  </div>`;
+}
+function queueNK() {
+  return `<ul class="nk-ql">${QUEUE.map((q, i) => `<li class="nk-qi ${i === 0 ? "on" : ""}" ${i === 0 ? 'aria-current="true"' : ""}>
+      <span class="r1"><span class="nm" dir="auto">${q.seller}</span><bdi dir="ltr" class="amt"><span class="num">${fmt(q.amt, 2)}</span> <small>${q.cur}</small></bdi></span>
+      <span class="r2">${q.risk ? `<span class="nk-risk"><span class="dot"></span>${L("High risk", "عالية الخطورة")}</span><span>·</span>` : ""}${ltr(q.no)}<span>·</span><span>${L(`${q.fails} failed`, `${q.fails} لم تنجح`)}</span><span class="grow"></span><span class="age">${q.age}</span></span></li>`).join("")}</ul>`;
+}
+function queueHeadNK(close) {
+  return `<div class="nk-qhead"><div class="q-title"><b>${L("Waiting", "بالانتظار")}</b><span class="num muted">${QN}</span><span class="grow"></span>${close ? `<button class="btn ghost sm icon" aria-label="${L("Close", "إغلاق")}">${I("x", "s")}</button>` : `<span class="sample">${L("Sample data", "بيانات تجريبية")}</span>`}</div>
+    <div class="search">${I("search", "s")}<span>${L("Search the queue", "ابحث في القائمة")}</span></div>
+    <div class="chips"><button class="chip" aria-pressed="true">${L("All", "الكل")} ${QN}</button><button class="chip">${L("High risk", "عالية الخطورة")} ${RISKN}</button><button class="chip">${L("Over 50,000", "أكثر من 50,000")} ${BIGN}</button></div></div>`;
+}
+function reviewDesktopNK() {
+  const hl = stateVal("hl", "");
+  // no top bar here: search moves to the rail (Ctrl+K), so the three panes get the full height
+  return `<div class="shell">${sidebar("review", true)}
+    <div class="main nk-main">
+      <div class="nk-rv">
+        <section class="nk-q" aria-label="${L("Invoices waiting for review", "فواتير بانتظار المراجعة")}">${queueHeadNK(false)}<div class="pane">${queueNK()}</div></section>
+        <section class="nk-doc" aria-label="${L("Original invoice", "الفاتورة الأصلية")}">
+          <div class="nk-docbar"><div class="seg"><button aria-pressed="true">${L("Original", "الأصل")}</button><button>${L("Read as text", "النص المقروء")}</button></div><span class="grow"></span>
+            <span class="muted small">${ltr("inv-017.pdf")} · ${L("page 1 of 1", "صفحة 1 من 1")}</span><button class="btn ghost sm icon" aria-label="Zoom">${I("zoom", "s")}</button></div>
+          <div class="pane nk-docscroll" id="docScroll">${paper()}</div>
+        </section>
+        <aside class="nk-panel">
+          ${decisionNK()}
+          <nav class="tabs"><a href="#checks" class="on">${L("Checks", "الفحوص")}<span class="n">2</span></a><a href="#copilot">${L("Copilot", "المساعد")}</a><a href="#fields">${L("Fields", "الحقول")}</a><a href="#timeline">${L("Timeline", "السجل")}</a></nav>
+          <div class="pane nk-scroll">
+            <section class="sec enter d1" id="checks"><h3>${L("2 checks failed, 1 could not run", "فحصان لم ينجحا، وفحص لم يُطبَّق")}</h3>${checksNK(hl)}</section>
+            <section class="sec enter d2" id="copilot">${copilotNK()}</section>
+            <section class="sec enter d3" id="fields"><h3>${L("Fields read from the invoice", "الحقول المقروءة من الفاتورة")}<span class="grow"></span><button class="btn ghost sm">${L("Edit", "تعديل")}</button></h3>${fieldsNK()}</section>
+            <section class="sec enter d4" id="timeline"><h3>${L("Timeline", "السجل الزمني")}</h3>${timelineBlock()}</section>
+          </div>
+        </aside>
+      </div></div></div>`;
+}
+function reviewMobileNK() {
+  const tab = stateVal("tab", "document"), hl = stateVal("hl", "");
+  const T = [["document", L("Document", "المستند")], ["checks", L("Checks", "الفحوص"), 2], ["copilot", L("Copilot", "المساعد")]];
+  const body = tab === "checks" ? `<div class="sec">${checksNK(hl)}</div><div class="sec" style="margin-top:20px"><h3>${L("Fields", "الحقول")}</h3>${fieldsNK()}</div>`
+    : tab === "copilot" ? `${copilotNK()}<div class="sec" style="margin-top:20px"><h3>${L("Timeline", "السجل الزمني")}</h3>${timelineBlock()}</div>`
+    : paper();
+  return `<div class="m nk-m">
+    <header class="m-top"><button class="btn ghost sm" data-drawer>${I("menu", "s")}${L("Queue", "القائمة")} <span class="nk-count">${QN}</span></button>
+      <span class="ttl muted small">${L(`1 of ${QN}`, `1 من ${QN}`)}</span>
+      <button class="btn ghost sm icon" aria-label="${L("Previous", "السابق")}" disabled>${I("chevL", "s", true)}</button><button class="btn ghost sm icon" aria-label="${L("Next", "التالي")}">${I("chevR", "s", true)}</button></header>
+    <div class="nk-msum">
+      <div class="nk-row1"><span class="nk-status"><span class="dot"></span>${L("Needs review", "بحاجة إلى مراجعة")}</span><span class="nk-seller" dir="auto">Sahara Fleet Rentals</span></div>
+      <div class="nk-total"><bdi dir="ltr" class="nk-amt">${n(318781.43, 2)}<span class="cur">SAR</span></bdi><span class="nk-split">${L("VAT", "الضريبة")} <b>${ltr("41,580.19")}</b></span></div>
+      ${verdictNK()}
+    </div>
+    <div class="m-body" id="docScroll">
+      <div class="m-tabs" style="margin:0 0 12px">${T.map(([k, t, c]) => `<button aria-pressed="${k === tab}">${t}${c ? `<span class="nk-count">${c}</span>` : ""}</button>`).join("")}</div>
+      ${body}
+    </div>
+    <div class="m-bar"><button class="btn nk-reject" data-reject>${L("Reject", "رفض")}</button><button class="btn approve" data-approve>${I("check")}${L("Approve", "اعتماد")}</button></div>
+    ${state.has("drawer") ? `<div class="drawer-scrim"></div><aside class="drawer nk-drawer" aria-label="${L("Review queue", "قائمة المراجعة")}">${queueHeadNK(true)}<div class="pane">${queueNK()}</div></aside>` : ""}
+  </div>`;
+}
+
 // ---------- dashboard ----------
 const SERIES = [ // per day: auto, person, review, rejected
   [2, 0, 0, 1], [1, 0, 1, 1], [3, 1, 0, 2], [2, 0, 1, 1], [1, 0, 2, 2], [2, 0, 1, 1], [2, 0, 1, 1]];
@@ -277,7 +391,7 @@ function dashboard(mobile) {
   const html = `<div class="dash">
     <div class="greet enter">
       <div class="grow"><div class="eyebrow">${L("Friday 11 December", "الجمعة 11 ديسمبر")}</div><h1>${L("Good evening, Noura", "مساء الخير، نورة")}</h1>
-        <p class="greet-line"><a href="#"><b class="num">6</b>${L("invoices need a person", "فواتير تحتاج إلى شخص")}</a><a href="#" class="risk">${I("shield", "s")}<b class="num">2</b>${L("marked high risk", "عالية الخطورة")}</a>
+        <p class="greet-line"><a href="#"><b class="num">${QN}</b>${L("invoices need a person", "فواتير تحتاج إلى شخص")}</a><a href="#" class="risk">${I("shield", "s")}<b class="num">2</b>${L("marked high risk", "عالية الخطورة")}</a>
           <span><b class="num">${ltr("194,480 SAR")}</b> ${L("approved, due in 7 days", "معتمدة ومستحقة خلال 7 أيام")}</span></p></div>
       <div class="greet-ctrl"><div class="seg" role="group" aria-label="${L("Period", "الفترة")}">${[L("Today", "اليوم"), L("7 days", "7 أيام"), L("30 days", "30 يومًا"), L("90 days", "90 يومًا")].map((p, i) => `<button aria-pressed="${i === 1}">${p}</button>`).join("")}</div>
         <div class="seg src">${[L("Uploads", "المرفوعة"), L("Evaluation", "التقييم"), L("All", "الكل")].map((p, i) => `<button aria-pressed="${i === 0}">${p}</button>`).join("")}</div>
@@ -288,7 +402,7 @@ function dashboard(mobile) {
     <section class="panel hero enter d2">
       <div class="hero-big"><div class="eyebrow">${L("Straight-through rate", "نسبة الإنجاز التلقائي")}</div><div class="hero-fig" dir="ltr">${n(45, 0)}<span class="num pct">%</span></div>
         <p>${L("of invoices cleared without a person", "من الفواتير أُنجزت دون تدخل بشري")} <span class="delta up">↑ ${L("2 pts", "نقطتان")}</span></p>
-        <div class="kpis"><div class="kpi">${n(6)}<span>${L("waiting in the queue", "في قائمة المراجعة")}</span></div><div class="kpi"><span class="num">12.3h</span><span>${L("average time to decide", "متوسط وقت القرار")}</span></div><div class="kpi">${n(0)}<span>${L("fixed by a reviewer", "صحّحها مراجع")}</span></div></div></div>
+        <div class="kpis"><div class="kpi">${n(QN)}<span>${L("waiting in the queue", "في قائمة المراجعة")}</span></div><div class="kpi"><span class="num">12.3h</span><span>${L("average time to decide", "متوسط وقت القرار")}</span></div><div class="kpi">${n(0)}<span>${L("fixed by a reviewer", "صحّحها مراجع")}</span></div></div></div>
       <div><div class="strip"><div class="c-a" style="flex-grow:13">13</div><div class="c-h" style="flex-grow:1"></div><div class="c-r" style="flex-grow:6">6</div><div class="c-x" style="flex-grow:9">9</div></div>
         <div class="legend"><span><i class="c-a"></i>${L("Approved automatically", "اعتُمدت تلقائيًا")}</span><span><i class="c-h"></i>${L("Approved by a person", "اعتمدها مراجع")}</span><span><i class="c-r"></i>${L("Waiting for review", "بانتظار المراجعة")}</span><span><i class="c-x"></i>${L("Rejected or failed", "مرفوضة أو تعذّرت")}</span></div>
         <div class="chart">${chart()}</div><div class="axis"><span>${ltr("5 Dec")}</span><span>${ltr("11 Dec")}</span></div></div>
@@ -311,7 +425,7 @@ function dashboard(mobile) {
   if (mobile) {
     return `<div class="m dashm"><header class="m-top"><span class="logo">${I("check", "s")}</span><b style="flex:1">invoice-desk</b><button class="btn ghost sm icon" data-open-cmdk aria-label="${L("Search", "بحث")}">${I("search")}</button><span class="avatar">NA</span></header>
       <div class="dash-scroll">${html}</div>
-      <nav class="m-nav">${[["dash", L("Home", "الرئيسية"), "on"], ["review", L("Review", "المراجعة"), "", 6], ["upload", L("Upload", "رفع"), "up"], ["runs", L("Runs", "العمليات")], ["more", L("More", "المزيد")]]
+      <nav class="m-nav">${[["dash", L("Home", "الرئيسية"), "on"], ["review", L("Review", "المراجعة"), "", QN], ["upload", L("Upload", "رفع"), "up"], ["runs", L("Runs", "العمليات")], ["more", L("More", "المزيد")]]
         .map(([ic, t, c, k]) => `<a href="#" class="${c || ""}">${I(ic)}<span>${t}</span>${k ? `<span class="count">${k}</span>` : ""}</a>`).join("")}</nav></div>`;
   }
   return `<div class="shell">${sidebar("dash", false)}<div class="main">${topbar(`${I("dash", "s")}<b>${L("Dashboard", "لوحة المتابعة")}</b>`)}<div class="dash-scroll">${html}</div></div></div>`;
@@ -319,14 +433,24 @@ function dashboard(mobile) {
 
 // ---------- render and behaviour ----------
 const app = document.getElementById("app");
-app.innerHTML = screen === "dashboard" ? dashboard(device === "mobile") : device === "mobile" ? reviewMobile() : reviewDesktop();
+app.innerHTML = screen === "dashboard" ? dashboard(device === "mobile")
+  : device === "mobile" ? (NK ? reviewMobileNK() : reviewMobile()) : (NK ? reviewDesktopNK() : reviewDesktop());
+
+/** Nakheel v2: the original fills the width of its pane instead of sitting in a grey margin. */
+function fitPaper() {
+  const p = document.querySelector(".paper"), sc = document.getElementById("docScroll");
+  if (!NK || !p || !sc) return;
+  p.style.zoom = String(Math.min(1.5, (sc.clientWidth - 24) / 576));
+}
+fitPaper();
 if (state.has("cmdk")) app.insertAdjacentHTML("beforeend", cmdk());
 
 /** Draw the highlight around the place on the original that a check refers to. */
-function highlight(id) {
+function highlight(id, clicked = false) {
   document.querySelectorAll(".hl-box, .hl-tag").forEach((e) => e.remove());
-  document.querySelectorAll(".ck").forEach((c) => c.classList.toggle("on", c.dataset.check === id));
+  document.querySelectorAll(".ck, .nk-ck").forEach((c) => c.classList.toggle("on", c.dataset.check === id));
   const paperEl = document.querySelector(".paper"), target = paperEl && paperEl.querySelector(`[data-anchor="${id}"]`);
+  if (!paperEl && device === "mobile" && clicked) { P.set("state", `tab:document,hl:${id}`); location.search = P.toString(); return; } // the original lives on the Document tab
   if (!target) return;
   const c = CHECKS.find((x) => x.id === id), pad = 6;
   const box = document.createElement("div"); box.className = "hl-box";
@@ -341,12 +465,14 @@ const hl0 = stateVal("hl", "");
 // measure once the fonts are in, or the box lands where the text was before it reflowed
 let current = hl0;
 if (hl0) document.fonts.ready.then(() => requestAnimationFrame(() => highlight(hl0)));
-addEventListener("resize", () => { if (current) highlight(current); });
+addEventListener("resize", () => { fitPaper(); if (current) highlight(current); });
 document.addEventListener("click", (e) => {
-  const ck = e.target.closest("[data-check]"); if (ck) { current = ck.dataset.check; highlight(current); }
+  const ck = e.target.closest("[data-check]"); if (ck) { current = ck.dataset.check; highlight(current, true); }
   if (e.target.closest("[data-open-cmdk]") && !document.querySelector(".cmdk-scrim")) app.insertAdjacentHTML("beforeend", cmdk());
   if (e.target.matches("[data-close-cmdk]")) e.target.remove();
   if (e.target.closest("[data-approve]")) approve();
+  // the note stays out of the way until someone rejects or asks for it
+  if (e.target.closest("[data-addnote], [data-reject]")) { const nt = document.querySelector(".nk-note"); if (nt) { nt.hidden = false; nt.focus(); } }
 });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!document.querySelector(".cmdk-scrim")) app.insertAdjacentHTML("beforeend", cmdk()); }
@@ -355,8 +481,8 @@ document.addEventListener("keydown", (e) => {
 });
 /** Approve: the row slides out of the queue, the next one takes its place, and Undo stays for a moment. */
 function approve() {
-  const row = document.querySelector(".q-item.on");
-  const done = () => { row?.remove(); document.querySelector(".q-item")?.classList.add("on"); };
+  const row = document.querySelector(".q-item.on, .nk-qi.on");
+  const done = () => { row?.remove(); document.querySelector(".q-item, .nk-qi")?.classList.add("on"); };
   if (row && !reduced) { row.style.height = row.offsetHeight + "px"; row.classList.add("leaving"); setTimeout(done, 300); } else done();
   document.querySelector(".toast")?.remove();
   app.insertAdjacentHTML("beforeend", `<div class="toast" role="status">${I("check", "s")}${L("Approved Sahara Fleet Rentals", "اعتُمدت Sahara Fleet Rentals")}<button>${L("Undo", "تراجع")}</button></div>`);

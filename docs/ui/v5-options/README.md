@@ -12,14 +12,35 @@ The current app, for comparison, is in [current/](current/): dashboard and revie
 
 ## The options
 
-| | Ledger | Harbor | Nakheel (showcase) |
+| | Ledger | Harbor | Nakheel (showcase, revision 2) |
 |---|---|---|---|
-| Feel | Warm paper and deep teal ink: a well-kept book of accounts. | Cool slate and deep navy, light numerals on clean white: a private bank statement. | Night ink, emerald light and a thin line of date-palm gold: premium and fast, figures still read like a statement. |
-| Type | IBM Plex Sans + Plex Sans Arabic (already bundled), 600-weight figures, 40 px totals | Neutral grotesk (Segoe UI Variable as a stand-in) + Plex Sans Arabic, light 350-weight figures, 46 px totals | DIN-style condensed figures (Bahnschrift as a stand-in), 54 px totals, 84 px hero; Plex Sans Arabic 700 headings |
-| Depth | Hairlines, almost no shadow | Soft, deep shadows, 14 px corners | Four layered dark surfaces, inner highlights, gold hairline, glow under Approve |
+| Feel | Warm paper and deep teal ink: a well-kept book of accounts. | Cool slate and deep navy, light numerals on clean white: a private bank statement. | Quiet neutrals, one emerald for action and selection, one deep coral for risk, gold only where the invoice is pointed at: a statement, not a dashboard. |
+| Type | IBM Plex Sans + Plex Sans Arabic (already bundled), 600-weight figures, 40 px totals | Neutral grotesk (Segoe UI Variable as a stand-in) + Plex Sans Arabic, light 350-weight figures, 46 px totals | DIN-style condensed figures (Bahnschrift as a stand-in), 42 px totals, 84 px hero; Plex Sans Arabic |
+| Depth | Hairlines, almost no shadow | Soft, deep shadows, 14 px corners | Three planes: page, one floating panel, paper; no borders in light mode |
 | Motion | 150 ms fades | 220 ms ease-out slides | 260 ms with slight overshoot |
 | Wow factor | 2 / 5 | 3.5 / 5 | 4.5 / 5 |
-| Finance trust | 5 / 5 | 4.5 / 5 | 4 / 5 in dark, 4.5 / 5 in light |
+| Finance trust | 5 / 5 | 4.5 / 5 | 5 / 5 in light, 4.5 / 5 in dark |
+
+### Nakheel revision 2: what changed
+
+- **Colour discipline.** Emerald only for Approve, the primary button and selection. The pink is gone; deep coral (`#B2361F` light, `#FF8F72` dark) is the one high-risk colour everywhere. Needs review, sends to review and severity are now a small dot and muted text, not pills. Gold appears only as the highlight on the invoice.
+- **Verdict first.** The right panel opens with one plain sentence built from the most important failed check: "The bank account on this invoice is not the one in the vendor master. Verify it with the vendor before paying." Its Show on invoice link draws the highlight.
+- **Compact decision.** 42 px total with subtotal, VAT and due date on one line; 44 px Approve, Reject and Add note; the note stays hidden until Reject or Add note; shortcuts on one line. The top bar on this screen moved into the rail (search with Ctrl+K at the top, language at the bottom).
+- **Calmer hierarchy.** Page-coloured chrome with no borders, one floating panel, checks as rows instead of cards, copilot and fields without boxes. One focal point per pane: the selected row, the paper, the verdict.
+- **Larger document, tighter queue.** The original scales to fit its pane (112% at 1440 wide) instead of sitting in a grey margin. Queue rows are two lines, so all 9 sample invoices show.
+- **Light mode is the default** on the board, the video and the extra states; both modes are rendered.
+- **Dashboard.** Neutral sparklines, bars and chart, with amber kept for what waits; the four tiles merged into one strip.
+
+Measured at 1440x900 by `tools/v5_mock_shots.py`:
+
+| | Revision 1 (same layout as Ledger) | Revision 2 |
+|---|---|---|
+| Decision area | about 383 px | 312 px |
+| Room for checks, copilot, timeline | about 425 px | 524 px (+23%) |
+| Queue rows fully visible | 6 of 6 | 9 of 9 |
+| Invoice scale | 100% with grey margin | 112%, edge to edge |
+
+The tab area grew by about a quarter, not double. Doubling it would need about 850 px, more than the whole panel. What remains above the tabs is the verdict (about 80 px), the total line, the buttons and the shortcut line. Collapsing the verdict to one line until opened would gain about 40 px more, but I think it would hide the most useful sentence on the screen. Nakheel's extra states (`review-mobile-checks-*`, `review-mobile-drawer-*`, `review-desktop-total-*`, `dashboard-desktop-cmdk-*`) are rendered in light and dark.
 
 Key tokens (light / dark) are in [tokens.json](tokens.json). Every text and control pair the screens use passes WCAG 2.2 AA in both modes (4.5:1 for text, 3:1 for borders, focus rings and fills); the computed figures are in [contrast.md](contrast.md).
 
