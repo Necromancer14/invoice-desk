@@ -44,10 +44,12 @@ def api(page: Page, method: str, path: str, body=None):
 def load_samples(page: Page, files: list[str]) -> None:
     api(page, "POST", "/admin/reset", {})
     api(page, "POST", "/samples/submit", {"files": files})
-    page.wait_for_function("""async () => {
-        const r = await fetch('/api/stats', { headers: { Authorization: 'Bearer ' + localStorage.getItem('id-token') } });
-        const s = await r.json(); return s.by_status.queued + s.by_status.processing === 0;
-    }""", timeout=20000)
+    # polled from here: wait_for_function treats the promise an async predicate returns as true and would not wait
+    for _ in range(80):
+        s = api(page, "GET", "/stats")["body"]
+        if s and s["total"] >= len(files) and s["by_status"]["queued"] + s["by_status"]["processing"] == 0:
+            return
+        page.wait_for_timeout(250)
 
 
 def mixed_direction(page: Page) -> None:
@@ -975,30 +977,36 @@ def pointer_glow(page: Page) -> None:
         "card": page.locator(".panel:not(.tile):not(.flush)").nth(0),
         "queue row": page.locator(".wl li").first,
         "Upload invoices button": page.locator(".btn.primary", has_text="Upload invoices"),
+        "sidebar nav item": page.locator(".nav button:not([aria-current])").first,
     }
-    pseudo = {"queue row": "::before"}
+    pseudo = {"sidebar nav item": "::after"}
 
-    def where(loc, fx: float, fy: float, steps: int = 6) -> list:
-        box = loc.bounding_box()
-        page.mouse.move(box["x"] + box["width"] * fx, box["y"] + box["height"] * fy, steps=steps)
-        page.wait_for_timeout(450)  # the opacity fades in over 320 ms
-        return loc.evaluate(_GLOW % pseudo.get(name, "::before"))
+    def probe(items: dict) -> None:
+        for name, loc in items.items():
+            expect(loc).to_be_visible()
+            loc.scroll_into_view_if_needed()
+            page.mouse.move(2, 700)
+            page.wait_for_timeout(450)
+            box = loc.bounding_box()
+            clip = {"x": box["x"], "y": box["y"], "width": box["width"], "height": box["height"]}
+            rest = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+            seen = []
+            for fx in (0.2, 0.8):
+                page.mouse.move(box["x"] + box["width"] * fx, box["y"] + box["height"] * 0.5, steps=6)
+                page.wait_for_timeout(450)  # the opacity fades in over 320 ms
+                seen.append((loc.evaluate(_GLOW % pseudo.get(name, "::before")), Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")))
+            (a, shot_a), (b, shot_b) = seen
+            check(f"pointer glow: the {name} shows the glow under the pointer", a[2] > 0 and b[2] > 0, f"opacity {a[2]} / {b[2]}")
+            check(f"pointer glow: the {name} glow moves with the pointer", abs(b[0] - a[0]) >= box["width"] * 0.4 - 6, f"x {a[0]:.0f} -> {b[0]:.0f}, box {box['width']:.0f} wide")
+            check(f"pointer glow: the {name} pixels change as it moves", ImageChops.difference(shot_a, shot_b).getbbox() is not None and ImageChops.difference(rest, shot_a).getbbox() is not None)
 
-    for name, loc in targets.items():
-        expect(loc).to_be_visible()
-        loc.scroll_into_view_if_needed()
-        page.mouse.move(2, 700)
-        page.wait_for_timeout(450)
-        box = loc.bounding_box()
-        clip = {"x": box["x"], "y": box["y"], "width": box["width"], "height": box["height"]}
-        rest = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
-        a = where(loc, 0.2, 0.5)
-        shot_a = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
-        b = where(loc, 0.8, 0.5)
-        shot_b = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
-        check(f"pointer glow: the {name} shows the glow under the pointer", a[2] > 0 and b[2] > 0, f"opacity {a[2]} / {b[2]}")
-        check(f"pointer glow: the {name} glow moves with the pointer", abs(b[0] - a[0]) >= box["width"] * 0.4 - 6, f"x {a[0]:.0f} -> {b[0]:.0f}, box {box['width']:.0f} wide")
-        check(f"pointer glow: the {name} pixels change as it moves", ImageChops.difference(shot_a, shot_b).getbbox() is not None and ImageChops.difference(rest, shot_a).getbbox() is not None)
+    probe(targets)
+    page.evaluate("location.hash = '#/runs'")
+    expect(page.locator("tbody tr.rowglow").first).to_be_visible()
+    probe({"table row": page.locator("tbody tr.rowglow").first})
+    page.evaluate("location.hash = '#/dashboard'")
+    expect(page.locator(".tile").first).to_be_visible()
+    page.wait_for_timeout(1800)  # the figures count up again
 
     # off under the device setting and under the Settings switch: the glow layer stays invisible and stays put
     for how in ("device setting", "Settings switch"):

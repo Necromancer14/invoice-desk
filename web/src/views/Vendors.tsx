@@ -116,7 +116,7 @@ export default function Vendors() {
           <div className="tw"><table>
             <thead><tr><th>{t("Name")}</th><th>{t("VAT number")}</th><th>{t("IBAN")}</th><th>{t("Currency")}</th><th>{t("Status")}</th><th className="n">{t("Linked names")}</th>{admin && <th><span className="sr-only">{t("Actions")}</span></th>}</tr></thead>
             <tbody>{shown.map((v) => (
-              <tr key={v.id}>
+              <tr key={v.id} className="rowglow">
                 <td><div className="cell-text" dir="auto">{v.name_en}</div>{v.name_ar && <div className="cell-text small muted" dir="rtl" lang="ar">{v.name_ar}</div>}</td>
                 <td className="num"><bdi dir="ltr">{v.vat || "–"}</bdi></td>
                 <td className="num small nowrap"><bdi dir="ltr">{ibanText(v.iban)}</bdi></td>
@@ -145,7 +145,7 @@ export default function Vendors() {
           <div className="tw"><table>
             <thead><tr><th>{t("PO number")}</th><th>{t("Vendor")}</th><th className="n">{t("Amount")}</th><th>{t("Status")}</th>{admin && <th><span className="sr-only">{t("Actions")}</span></th>}</tr></thead>
             <tbody>{pos.data?.map((p) => (
-              <tr key={p.id}>
+              <tr key={p.id} className="rowglow">
                 <td><bdi dir="ltr">{p.po_number}</bdi></td>
                 <td><span className="cell-text" dir="auto">{p.vendor_name || "–"}</span>{!p.vendor_id && p.vendor_name && <span className="small muted"> · {t("not in the vendor master")}</span>}</td>
                 <td className="n"><bdi dir="ltr">{money(p.amount, p.currency)}</bdi></td>

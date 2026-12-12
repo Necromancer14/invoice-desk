@@ -83,6 +83,26 @@ def test_pointer_glow_is_wired_to_tiles_cards_rows_and_buttons():
     assert "reducedMotion()" in motion and ".panel" in motion and ".tile" in motion and ".wl li" in motion and ".rv-qi" in motion
 
 
+def test_pointer_glow_covers_every_clickable_surface():
+    """Table rows, rule cards, filter buttons, provider cards and the welcome card glow too, with the same
+    reduced-motion rules; text inputs and the invoice document do not."""
+    for sel in (".rowglow::before", ".rulecard::before", ".seg button::before", ".provider::before", ".wglow"):
+        assert sel in CSS, sel
+    reduce = CSS.split(':root[data-motion="reduce"] :is(.glow', 1)[1].split("}", 1)[0]
+    for sel in (".rowglow", ".rulecard", ".seg button", ".provider", ".wglow"):
+        assert sel in reduce, sel
+    assert "opacity: 0 !important" in reduce
+    motion = (WEB / "src" / "motion.tsx").read_text(encoding="utf-8")
+    for sel in (".rowglow", ".rulecard", ".seg button", ".provider", ".welcome", ".nav button", ".chip"):
+        assert sel in motion, sel
+    block = CSS.split("every other clickable surface", 1)[1].split("/* the selection bar", 1)[0]
+    assert not re.search(r"(^|\n)[^/\n]*\b(input|textarea|select)\b[^{\n]*\{", block)
+    for view, cls in (("Runs", "rowglow"), ("Audit", "rowglow"), ("Vendors", "rowglow"), ("Dashboard", "wglow")):
+        assert cls in (WEB / "src" / "views" / f"{view}.tsx").read_text(encoding="utf-8"), view
+    assert 'rulecard' in (WEB / "src" / "views" / "Rules.tsx").read_text(encoding="utf-8")
+    assert "rowglow" not in (WEB / "src" / "views" / "RunDetail.tsx").read_text(encoding="utf-8")  # the invoice document
+
+
 def test_ambient_light_is_strong_enough_to_see_and_starts_moving():
     """The light was running but invisible: 8% at a soft centre-to-edge fade, drifting from a standstill. It now has a
     firm core, a peak that matches the contrast-checked token, and starts mid-drift (tools/ui_check.py measures it)."""

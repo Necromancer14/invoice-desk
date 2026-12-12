@@ -91,9 +91,10 @@ def _int(body: dict, key: str, default: int, lo: int, hi: int) -> int:
 
 
 def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: int = 40, eval_transport=None,
-               agent_transport=None) -> FastAPI:
+               agent_transport=None, demo_autoload: bool = False) -> FastAPI:
     """eval_transport: an httpx transport for the AI evaluation's provider calls (tests use a fake one).
-    agent_transport: the same for the review copilot's Gemini calls, in the review panel and its evaluation."""
+    agent_transport: the same for the review copilot's Gemini calls, in the review panel and its evaluation.
+    demo_autoload: in demo mode, the first demo sign-in loads the welcome sample set if there are no runs yet."""
     desk = desk or Desk(os.environ.get("INVOICE_DESK_DB", ":memory:"), seed_vendors=True)
     auth = auth or Auth()
     limiter = RateLimiter(rate_limit)
@@ -122,13 +123,33 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     def health():
         return dict(ok=True, version=__version__, demo=auth.demo, in_memory=desk.db.in_memory, engine=desk.engine)
 
+    first_visit = threading.Lock()
+    app.state.demo_autoloaded = not (demo_autoload and auth.demo)  # True means: nothing to do (or already done)
+
+    def autoload_demo() -> None:
+        """Once per process, in demo mode only: an empty database gets the welcome set so the first visitor sees a full
+        dashboard. Reset demo data and Load sample invoices work as before; reset does not trigger a second load."""
+        if app.state.demo_autoloaded:
+            return
+        with first_visit:
+            if app.state.demo_autoloaded:
+                return
+            app.state.demo_autoloaded = True
+            if desk.db.one("SELECT id FROM runs LIMIT 1"):
+                return
+            plan = demo_plan(datetime.combine(desk._today(), datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc), True)
+            ids = desk.load_demo("system", plan, sample_bytes)
+            desk.audit("system", "demo.samples", "", f"{len(ids)} sample invoices loaded on the first visit")
+
     @app.post("/api/auth/demo")
     def demo_login(body: dict):
         try:
             role = body.get("role", "")
-            return dict(token=auth.demo_login(role), role=role, name=f"demo-{role}")
+            token = auth.demo_login(role)
         except AuthError as exc:
             raise HTTPException(403, str(exc)) from exc
+        autoload_demo()
+        return dict(token=token, role=role, name=f"demo-{role}")
 
     @app.post("/api/auth/login")
     def login(body: dict):
@@ -533,4 +554,4 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     return app
 
 
-app = create_app() if os.environ.get("INVOICE_DESK_AUTOCREATE", "1") == "1" else None
+app = create_app(demo_autoload=True) if os.environ.get("INVOICE_DESK_AUTOCREATE", "1") == "1" else None

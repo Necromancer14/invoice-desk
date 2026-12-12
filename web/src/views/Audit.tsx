@@ -18,9 +18,9 @@ export default function Audit() {
       <Err msg={error} />
       <div className="panel flush">
         {data && !data.length ? <Empty title={t("No entries")} /> : (
-          <div className="tw"><table><thead><tr><th>{t("When")}</th><th>{t("Who")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th>{t("Detail")}</th></tr></thead>
+          <div className="tw" tabIndex={0} role="region" aria-label={t("Audit log")}><table><thead><tr><th>{t("When")}</th><th>{t("Who")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th>{t("Detail")}</th></tr></thead>
             {/* actor, action code, target id and detail are recorded data, shown as written and kept left-to-right */}
-            <tbody>{data?.map((a) => <tr key={a.id}><td className="small muted nowrap">{when(a.ts)}</td><td><bdi dir="ltr">{a.actor === "system" ? t("system") : a.actor}</bdi></td><td><bdi dir="ltr" className="code">{a.action}</bdi></td><td><bdi dir="ltr">{a.target}</bdi></td><td className="small"><bdi dir="ltr">{a.detail}</bdi></td></tr>)}</tbody></table></div>
+            <tbody>{data?.map((a) => <tr key={a.id} className="rowglow"><td className="small muted nowrap">{when(a.ts)}</td><td><bdi dir="ltr">{a.actor === "system" ? t("system") : a.actor}</bdi></td><td><bdi dir="ltr" className="code">{a.action}</bdi></td><td><bdi dir="ltr">{a.target}</bdi></td><td className="small"><bdi dir="ltr">{a.detail}</bdi></td></tr>)}</tbody></table></div>
         )}
       </div>
     </>

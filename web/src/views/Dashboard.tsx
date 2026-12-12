@@ -19,6 +19,7 @@ function Welcome({ onLoaded }: { onLoaded: () => void }) {
   }
   return (
     <div className="panel welcome">
+      <i className="wglow" aria-hidden="true" />
       <h2>{t("Welcome to invoice-desk")}</h2>
       <p>{t("invoice-desk reads Saudi e-invoices, checks them against rules you control, and approves, rejects or sends each one to a person. Load a set of sample invoices to see it work, or try an AI model with your own key.")}</p>
       <div className="row wrap">

@@ -848,6 +848,23 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 .chip, .roles button { transition: transform 160ms var(--ease); }
 .chip:hover, .roles button:hover { transform: translateY(-1.5px); }
 .chip:active, .roles button:active { transform: scale(.98); transition-duration: 80ms; }
+/* every other clickable surface: table rows (.rowglow, set on the Runs, Vendors and Audit rows), rule cards, the filter
+   buttons inside .seg, the provider cards in Settings and the welcome card (through its own .wglow child, because its
+   ::before and ::after already carry the corner light). Not text inputs, not the invoice document. Same layer, same
+   --gx/--gy, same reduced-motion rules as above. A table row keeps its hover fill on the row itself so the glow sits on it. */
+.rowglow, .rulecard, .seg button, .provider { position: relative; isolation: isolate; overflow: hidden; }
+tr.rowglow { overflow: visible; clip-path: inset(0); }
+.rowglow::before, .rulecard::before, .seg button::before, .provider::before, .wglow {
+  content: ""; position: absolute; left: 0; top: 0; width: 200px; height: 200px; margin: -100px 0 0 -100px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
+}
+.seg button::before { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+.wglow { display: block; width: 320px; height: 320px; margin: -160px 0 0 -160px; }
+.rowglow:hover::before, .provider:hover::before, .seg button:hover::before { opacity: var(--glow-alpha); }
+.rulecard:hover::before, .welcome:hover > .wglow { opacity: calc(var(--glow-alpha) * .6); }
+.panel.welcome:hover::before { opacity: 1; }  /* the corner light is not a pointer glow: keep it as it is */
+tbody tr.rowglow:hover { background: var(--surface-2); }
+tbody tr.rowglow:hover td { background: transparent; }
 /* the selection bar now sits inside the item, which clips to its rounded shape */
 .nav button[aria-current="page"]::before { inset-inline-start: 0; }
 
@@ -908,11 +925,12 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }
 :root[data-motion="reduce"] :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
 /* the pointer glow is off altogether, not just still */
-:root[data-motion="reduce"] :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li)::before,
+:root[data-motion="reduce"] :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li, .rowglow, .rulecard, .seg button, .provider)::before,
+:root[data-motion="reduce"] .wglow,
 :root[data-motion="reduce"] :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
-  :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li)::before, :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
+  :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li, .rowglow, .rulecard, .seg button, .provider)::before, .wglow, :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
   :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
   .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); }
 }

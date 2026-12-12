@@ -81,7 +81,7 @@ export default function Runs({ openId }: { openId?: number }) {
             <thead><tr>{th("id", "#")}{th("file", t("File"))}{th("number", t("Invoice number"))}{th("seller", t("Seller"))}{th("total", t("Total"), true)}{th("status", t("Status"))}{th("created", t("Created"))}</tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className="click" tabIndex={0} onClick={() => setOpen(r.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(r.id)}>
+                <tr key={r.id} className="click rowglow" tabIndex={0} onClick={() => setOpen(r.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(r.id)}>
                   <td className="num muted">{r.id}</td><td><span className="cell-text muted" dir="ltr">{r.filename}</span></td><td><bdi dir="ltr">{r.summary?.invoice_number ?? "–"}</bdi></td>
                   <td><span className="cell-text" dir="auto">{r.summary?.seller_name ?? "–"}</span></td><td className="n amt"><bdi dir="ltr">{money(r.summary?.total, r.summary?.currency)}</bdi></td>
                   <td><StatusPill status={r.status as Status} /></td><td className="small muted nowrap">{when(r.created_at)}</td>
