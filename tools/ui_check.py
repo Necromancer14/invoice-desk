@@ -411,6 +411,79 @@ def xml_reads_as_an_invoice(page: Page) -> None:
         check(f"XML: source reads left to right ({lang})", pre.evaluate("e => getComputedStyle(e).direction") == "ltr")
 
 
+def upload_text(page: Page, name: str, text: str) -> int:
+    """Upload a text invoice through the API and return its run id."""
+    return page.evaluate("""async ([n, t]) => {
+        const fd = new FormData(); fd.append('files', new File([t], n, { type: 'text/plain' }));
+        const r = await fetch('/api/runs', { method: 'POST', body: fd, headers: { Authorization: 'Bearer ' + localStorage.getItem('id-token') } });
+        return (await r.json()).ids[0];
+    }""", [name, text])
+
+
+def click_to_highlight(page: Page) -> None:
+    """Show on invoice puts a gold ring on where the field is printed: on the PDF page, in the text and in the XML
+    invoice view. When the value is not printed it says so in words and draws nothing."""
+    sign_in(page)
+    load_samples(page, ["inv-090.pdf", "inv-092.pdf", "inv-084.xml"])
+    # due before it was issued: a check that sends the invoice to review and points at the due date
+    tid = upload_text(page, "due.txt", "TAX INVOICE\nInvoice No: UIC-2026-0001\nIssue Date: 2026-10-01\nDue Date: 2026-09-01\n"
+                      "Seller: Acme Trading\nSeller VAT No: 300000000000003\nBuyer: Beta Foods\nCurrency: SAR\n\n"
+                      "Subtotal: 1,000.00 SAR\nVAT (15%): 150.00 SAR\nTotal (including VAT): 1,150.00 SAR\n")
+    page.wait_for_timeout(800)
+    ids = {i["filename"]: i["id"] for i in api(page, "GET", "/review/queue")["body"]}
+    check("highlight: the test invoices wait for review", {"inv-090.pdf", "inv-092.pdf", "inv-084.xml", "due.txt"} <= set(ids), str(ids))
+
+    def open_run(rid: int) -> None:
+        page.evaluate(f"location.hash = '#/review/{rid}'")
+        page.wait_for_selector(f".rv-decide")
+        expect(page.locator(".rv-verdict .rv-show .btn, .rv-ck .rv-show .btn").first).to_be_visible(timeout=5000)
+
+    # PDF: drawn page by page, the ring sits on the page and is scrolled into view
+    open_run(ids["inv-090.pdf"])
+    expect(page.locator(".rv-doc .pg img")).to_have_count(1, timeout=5000)
+    check("highlight: the PDF is drawn as page pictures in the tray", page.locator(".rv-doc iframe").count() == 0)
+    page.locator(".rv-verdict .rv-show .btn").click()
+    ring = page.locator(".rv-doc .pg .hl")
+    expect(ring).to_have_count(1)
+    check("highlight: the ring is labelled with the field", ring.get_attribute("data-label") == "IBAN", str(ring.get_attribute("data-label")))
+    page.wait_for_timeout(700)
+    inside = ring.evaluate("""e => { const r = e.getBoundingClientRect(), s = e.closest('.rv-docscroll').getBoundingClientRect();
+        return r.width > 20 && r.height > 4 && r.top >= s.top && r.bottom <= s.bottom; }""")
+    check("highlight: the ring on the PDF is on screen", inside)
+    check("highlight: the check row is marked", page.locator(".rv-ck.on[data-check=vendor-iban]").count() == 1)
+    page.locator(".rv-verdict .rv-show .btn").click()
+    check("highlight: pressing again clears it", page.locator(".rv-doc .hl").count() == 0 and page.locator(".rv-ck.on").count() == 0)
+
+    # a value that is not printed: words, and no ring
+    open_run(ids["inv-092.pdf"])
+    page.locator(".rv-verdict .rv-show .btn").click()
+    msg = page.locator(".rv-show [role=status]")
+    expect(msg).to_have_count(1)
+    check("highlight: a value not printed says so and draws nothing", msg.inner_text() == "Not found on the invoice"
+          and page.locator(".rv-doc .hl").count() == 0, msg.inner_text())
+
+    # text: the very characters are marked
+    open_run(tid)
+    page.locator(".rv-ck[data-check=date-order] .rv-show .btn").click()
+    mark = page.locator(".rv-doc pre mark.hl")
+    expect(mark).to_have_count(1)
+    check("highlight: the text invoice marks the due date", mark.inner_text() == "2026-09-01", mark.inner_text())
+
+    # XML: the invoice view's field
+    open_run(ids["inv-084.xml"])
+    page.locator(".rv-verdict .rv-show .btn").click()
+    expect(page.locator(".rv-doc .inv [data-field=iban].hl")).to_be_visible()
+    check("highlight: the XML invoice view marks the IBAN", "SA15" in page.locator(".rv-doc .inv .hl").inner_text())
+
+    # Arabic: the reason and the label are in Arabic
+    page.evaluate("localStorage.setItem('id-lang', 'ar')")
+    page.evaluate(f"location.hash = '#/review/{ids['inv-092.pdf']}'; location.reload()")
+    page.wait_for_selector(".rv-verdict .rv-show .btn")
+    page.locator(".rv-verdict .rv-show .btn").click()
+    check("highlight: the reason is in Arabic", page.locator(".rv-show [role=status]").inner_text() == "لم يُعثر عليه في الفاتورة")
+    page.evaluate("localStorage.setItem('id-lang', 'en')")
+
+
 def vendors_and_risk(page: Page) -> None:
     """The Vendors page lists the demo vendor master in Arabic; a changed IBAN is marked high risk in the queue and the
     run detail; a seller can be linked to a vendor in one click; a malformed IBAN is refused with a message."""
@@ -785,7 +858,7 @@ def app_layout(page: Page) -> None:
 
 
 CHECKS = [ambient_light, hover_motion, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
-          vendors_and_risk, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
+          vendors_and_risk, click_to_highlight, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":
     with sync_playwright() as pw:

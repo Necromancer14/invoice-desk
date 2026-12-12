@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, fileBlobUrl } from "../api";
-import type { QueueItem, RunDetail } from "../types";
+import type { Located, Mark, QueueItem, RunDetail } from "../types";
 import { Err, ago, money, tk, useApp, useLoad } from "../common";
 import { Icon } from "../icons";
 import { typing } from "../CommandBar";
@@ -53,6 +53,18 @@ export default function Review({ openId }: { openId?: number }) {
     api<RunDetail>(`/runs/${selected}`).then((r) => { if (live) setRun(r); }).catch((e) => { if (live) setDetailErr((e as Error).message); });
     return () => { live = false; };
   }, [selected]);
+
+  // Where each field is printed on the original. If this fails the buttons to point at it simply do not appear.
+  const [loc, setLoc] = useState<{ id: number; at: Located } | null>(null);
+  const [mark, setMark] = useState<Mark | null>(null);
+  useEffect(() => {
+    let live = true;
+    setMark(null);
+    if (selected == null) return;
+    api<Located>(`/runs/${selected}/locate`).then((l) => { if (live) setLoc({ id: selected, at: l }); }).catch(() => { /* nothing to point at */ });
+    return () => { live = false; };
+  }, [selected]);
+  const located = loc && loc.id === selected ? loc.at : null;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -156,13 +168,13 @@ export default function Review({ openId }: { openId?: number }) {
             </div>
           )}
           <Err msg={detailErr} />
-          {current && <Document run={current} />}
+          {current && <Document run={current} loc={located} mark={mark} />}
         </div>
       </section>
 
       {current ? (
         <ReviewPanel key={current.id} run={current} pos={pos} total={shown.length} onStep={step} onDone={() => decided(current.id)}
-          onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} />
+          onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} point={{ loc: located, mark, onShow: setMark }} />
       ) : <aside className="rv-panel" aria-busy="true" />}
     </div>
     </>

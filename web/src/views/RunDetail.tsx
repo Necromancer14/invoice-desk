@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, fileBlobUrl } from "../api";
-import type { Fields, PoStatus, RunDetail as Run, TimelineEvent } from "../types";
+import type { Fields, Located, Mark, PoStatus, RunDetail as Run, TimelineEvent } from "../types";
+import { reducedMotion } from "../motion";
 import { reason } from "../reasons";
 import { CheckMark, FIELD_LABEL, StatusPill, can, money, num, pct, tk, useApp, when } from "../common";
 import { MODE_LABEL, REC_SHORT } from "./Copilot";
@@ -59,14 +60,19 @@ const Ltr = ({ children, className }: { children: ReactNode; className?: string 
 /** An IBAN in groups of four, as it is printed on paper. */
 const ibanGroups = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ");
 
-export function InvoiceView({ inv, source }: { inv: UblView; source: string | null }) {
+export function InvoiceView({ inv, source, hl, hlLabel }: { inv: UblView; source: string | null; hl?: string | null; hlLabel?: string }) {
   const { t } = useApp();
   const cur = inv.currency;
-  const party = (title: string, p: InvoiceParty) => (
+  // every field the desk reads carries its anchor; the one being pointed at gets the ring and its label
+  const at = (f: string, base?: string) => ({
+    "data-field": f, className: [base, hl === f ? "hl" : ""].filter(Boolean).join(" ") || undefined,
+    "data-label": hl === f ? hlLabel : undefined,
+  });
+  const party = (title: string, p: InvoiceParty, who: "seller" | "buyer") => (
     <section className="inv-party">
       <h4>{title}</h4>
-      <p className="inv-name" dir="auto">{p.name || "–"}</p>
-      {p.vat && <p><span className="muted">{t("VAT number")} </span><Ltr className="num">{p.vat}</Ltr></p>}
+      <p {...at(`${who}_name`, "inv-name")} dir="auto">{p.name || "–"}</p>
+      {p.vat && <p><span className="muted">{t("VAT number")} </span><span {...at(`${who}_vat`)}><Ltr className="num">{p.vat}</Ltr></span></p>}
       {p.address.map((line, i) => <p key={i} className="muted" dir="auto">{line}</p>)}
     </section>
   );
@@ -76,15 +82,15 @@ export function InvoiceView({ inv, source }: { inv: UblView; source: string | nu
       <header className="inv-head">
         <div>
           <h3 className="inv-title">{inv.invoice_type === "simplified" ? t("Simplified tax invoice") : t("Tax invoice")}</h3>
-          <Ltr className="inv-no num">{inv.invoice_number || "–"}</Ltr>
+          <span {...at("invoice_number")}><Ltr className="inv-no num">{inv.invoice_number || "–"}</Ltr></span>
         </div>
         <dl className="inv-meta">
-          <div><dt>{t("Issue date")}</dt><dd><Ltr className="num">{inv.issue_date || "–"}{inv.issue_time ? ` ${inv.issue_time.slice(0, 5)}` : ""}</Ltr></dd></div>
-          {inv.due_date && <div><dt>{t("Due date")}</dt><dd><Ltr className="num">{inv.due_date}</Ltr></dd></div>}
-          {cur && <div><dt>{t("Currency")}</dt><dd><Ltr>{cur}</Ltr></dd></div>}
+          <div><dt>{t("Issue date")}</dt><dd {...at("issue_date")}><Ltr className="num">{inv.issue_date || "–"}{inv.issue_time ? ` ${inv.issue_time.slice(0, 5)}` : ""}</Ltr></dd></div>
+          {inv.due_date && <div><dt>{t("Due date")}</dt><dd {...at("due_date")}><Ltr className="num">{inv.due_date}</Ltr></dd></div>}
+          {cur && <div><dt>{t("Currency")}</dt><dd {...at("currency")}><Ltr>{cur}</Ltr></dd></div>}
         </dl>
       </header>
-      <div className="inv-parties">{party(t("Seller"), inv.seller)}{party(t("Buyer"), inv.buyer)}</div>
+      <div className="inv-parties">{party(t("Seller"), inv.seller, "seller")}{party(t("Buyer"), inv.buyer, "buyer")}</div>
       <div className="inv-lines">
         <table>
           <caption className="sr-only">{t("Line items")}</caption>
@@ -101,18 +107,18 @@ export function InvoiceView({ inv, source }: { inv: UblView; source: string | nu
         </table>
       </div>
       <dl className="inv-totals">
-        <div><dt>{t("Subtotal")}</dt><dd><Ltr>{money(inv.subtotal, cur)}</Ltr></dd></div>
-        <div><dt>{t("VAT")}</dt><dd><Ltr>{money(inv.vat_amount, cur)}</Ltr></dd></div>
-        <div className="inv-total"><dt>{t("Total")}</dt><dd><Ltr>{money(inv.total, cur)}</Ltr></dd></div>
+        <div><dt>{t("Subtotal")}</dt><dd {...at("subtotal")}><Ltr>{money(inv.subtotal, cur)}</Ltr></dd></div>
+        <div><dt>{t("VAT")}</dt><dd {...at("vat_amount")}><Ltr>{money(inv.vat_amount, cur)}</Ltr></dd></div>
+        <div className="inv-total"><dt>{t("Total")}</dt><dd {...at("total")}><Ltr>{money(inv.total, cur)}</Ltr></dd></div>
       </dl>
       {(inv.iban || inv.po_number) && (
         <dl className="inv-pay">
-          {inv.iban && <div><dt>{t("IBAN")}</dt><dd><Ltr className="num">{ibanGroups(inv.iban)}</Ltr></dd></div>}
-          {inv.po_number && <div><dt>{t("PO number")}</dt><dd><Ltr>{inv.po_number}</Ltr></dd></div>}
+          {inv.iban && <div><dt>{t("IBAN")}</dt><dd {...at("iban")}><Ltr className="num">{ibanGroups(inv.iban)}</Ltr></dd></div>}
+          {inv.po_number && <div><dt>{t("PO number")}</dt><dd {...at("po_number")}><Ltr>{inv.po_number}</Ltr></dd></div>}
         </dl>
       )}
       {inv.qr_payload && (
-        <section className="inv-qr">
+        <section {...at("qr_payload", "inv-qr")}>
           <h4>{t("QR code")}</h4>
           {qr ? <>
             {qr.recovered && <p className="muted">{t("Read from a wrongly built QR code: its lengths count letters, not bytes.")}</p>}
@@ -131,13 +137,22 @@ export function InvoiceView({ inv, source }: { inv: UblView; source: string | nu
   );
 }
 
-export function Document({ run }: { run: Run }) {
+/** At most this many PDF pages are drawn as pictures in the review tray; a longer PDF opens in the browser's viewer. */
+const MAX_PAGES = 12;
+
+/** The original file. With `loc` (the review tray), a PDF is drawn page by page so its spots can be marked on it,
+ *  and `mark` puts a ring and a label on where that field is printed. Nothing is drawn where locate found no spot. */
+export function Document({ run, loc, mark }: { run: Run; loc?: Located | null; mark?: Mark | null }) {
   const { t } = useApp();
   const [url, setUrl] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
   const [inv, setInv] = useState<UblView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [pages, setPages] = useState<string[] | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const xml = run.content_type === "application/xml";
+  const pdf = run.content_type === "application/pdf";
+  const paged = pdf && !!loc && loc.pages > 0 && loc.pages <= MAX_PAGES;
   useEffect(() => {
     let revoked: string | null = null, live = true;
     setUrl(null); setText(null); setInv(null); setFailed(false);
@@ -151,15 +166,51 @@ export function Document({ run }: { run: Run }) {
     return () => { live = false; if (revoked) URL.revokeObjectURL(revoked); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.id, run.content_type]);
+  // PDF pages as pictures, fetched with the sign-in token like the file itself
+  useEffect(() => {
+    let live = true;
+    const made: string[] = [];
+    setPages(null);
+    if (!paged || !loc) return;
+    Promise.all(Array.from({ length: loc.pages }, (_, i) => fileBlobUrl(`/runs/${run.id}/pages/${i + 1}`).then((u) => { made.push(u); return u; })))
+      .then((us) => { if (live) setPages(us); }).catch(() => { /* the browser's viewer below is the fallback */ });
+    return () => { live = false; made.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [run.id, paged, loc]);
+
+  const spot = mark && loc ? loc.fields[mark.field] : undefined;
+  const label = mark ? t(FIELD_LABEL[mark.field] ?? mark.field) : "";
+  const span = spot && "start" in spot ? spot : null;
+  const boxes = spot && "rects" in spot ? spot : null;
+  const anchor = spot && "anchor" in spot ? spot.anchor : null;
+  // bring the ring into view each time something is pointed at
+  useEffect(() => {
+    if (!mark) return;
+    const el = box.current?.querySelector(".hl");
+    el?.scrollIntoView({ block: "center", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  }, [mark, text, inv, pages]);
+
+  const showText = (s: string) => span && span.end <= s.length
+    ? <>{s.slice(0, span.start)}<mark className="hl" data-label={label}>{s.slice(span.start, span.end)}</mark>{s.slice(span.end)}</>
+    : s;
   return (
-    <div className={xml && !failed ? "doc doc-inv" : "doc"}>
+    <div ref={box} className={xml && !failed ? "doc doc-inv" : pages ? "doc doc-pages" : "doc"}>
       {/* an XML invoice is shown as an invoice; its source only on request, or if the invoice view cannot be built */}
-      {xml && inv && <InvoiceView inv={inv} source={text} />}
+      {xml && inv && <InvoiceView inv={inv} source={text} hl={anchor} hlLabel={label} />}
       {xml && failed && text !== null && <pre dir="ltr" className="xml">{text}</pre>}
       {/* the original may be Arabic, English or both: let it pick its own direction */}
-      {!xml && text !== null && <pre dir="auto">{text}</pre>}
+      {!xml && text !== null && <pre dir="auto">{showText(text)}</pre>}
+      {pages && pages.map((u, i) => (
+        // page boxes are measured from the page's top-left corner, whatever the reading direction
+        <div key={u} className="pg" dir="ltr">
+          <img src={u} alt={t("Page {n} of {total}: {file}", { n: i + 1, total: pages.length, file: run.filename })} />
+          {boxes && boxes.page === i + 1 && boxes.rects.map(([x0, y0, x1, y1], j) => (
+            <span key={j} className="hl" data-label={j === 0 ? label : undefined}
+              style={{ left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` }} />
+          ))}
+        </div>
+      ))}
       {/* open a PDF at the pane's width, without the page sidebar that would shrink it; the viewer's toolbar stays */}
-      {url && run.content_type === "application/pdf" && <iframe src={`${url}#navpanes=0&view=FitH`} title={run.filename} />}
+      {url && pdf && !paged && <iframe src={`${url}#navpanes=0&view=FitH`} title={run.filename} />}
       {url && run.content_type.startsWith("image/") && <img src={url} alt={run.filename} />}
     </div>
   );

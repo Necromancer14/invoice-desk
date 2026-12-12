@@ -18,6 +18,21 @@ export interface RunSummary {
   error: string | null; confidence: number | null; extractor: string | null; fields: Fields | null;
   summary?: { invoice_number: string | null; seller_name: string | null; total: number | null; currency: string | null };
 }
+/** Where a field's value is printed on the original (GET /runs/{id}/locate). Never a guess: a spot, or the reason there is none. */
+export type Spot =
+  | { start: number; end: number }                 // text: UTF-16 offsets
+  | { page: number; rects: number[][] }            // PDF: [x0, y0, x1, y1] fractions of the page, top-left origin
+  | { anchor: string }                             // XML: the invoice view's data-field
+  | { reason: "not_found" | "ambiguous" | "no_text" | "image" };
+export interface Located {
+  kind: "text" | "pdf" | "pdf_no_text" | "xml" | "image";
+  pages: number;
+  fields: Record<string, Spot>;
+  checks: Record<string, string>;
+}
+/** What the original should point at: a field, and the check (if any) that asked. */
+export interface Mark { field: string; check?: string; from?: string }
+
 export interface QueueItem {
   id: number; filename: string; created_at: string; seller: string | null; invoice_number: string | null;
   total: number | null; currency: string | null; failed_checks: number; high_risk?: boolean;

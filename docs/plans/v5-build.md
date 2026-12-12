@@ -38,6 +38,10 @@ with the check's own reason as the fallback. They state what the check found; th
 
 ## Area 4: click-to-highlight on real files
 
+Built. In the review tray a PDF of up to 12 pages is drawn as page pictures (`GET /runs/{id}/pages/{n}`) so the ring
+can sit on the page; longer PDFs and the Runs dialog keep the browser's PDF viewer, with no ring. "Show on invoice"
+appears on the verdict and on each failed check that is about one field.
+
 `src/invoice_desk/locate.py` finds where a field's value is printed:
 - text invoices: character offsets (UTF-16, as the browser counts) of the value, taken only after its label on a line
   (English or Arabic, e.g. "Total (including VAT):", "الإجمالي شامل الضريبة:") or, without a label, only when the value

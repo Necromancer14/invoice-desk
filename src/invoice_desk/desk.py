@@ -22,6 +22,7 @@ from .rules import RULE_TYPES, Ctx, decide, run_rules, validate_rule
 from .schema import FIELDS, NUMERIC, SCALARS, empty_fields
 from .textnorm import number_key, parse_date, to_number, vat_key
 from .tracing import model_of, traced
+from . import locate as locating
 from . import ubl
 from .ubl import UblExtractor, XmlError, check_safe, looks_like_xml
 from .vendors import VendorBook, clean_po, clean_vendor, name_key, po_match, read_csv
@@ -960,6 +961,24 @@ class Desk:
         if not r:
             raise DeskError("run not found", 404)
         return r["blob"], r["content_type"], r["filename"]
+
+    def locate(self, rid: int) -> dict:
+        """Where each field's value is printed on the original, and which field each check is about (see locate.py)."""
+        r = self.db.one("SELECT blob,content_type,rules_version,fields,final_fields FROM runs WHERE id=?", (rid,))
+        if not r:
+            raise DeskError("run not found", 404)
+        rules = list(self.rules_of(r["rules_version"]).values())
+        return locating.locate(r["blob"], r["content_type"], self._current_fields(r), rules, ubl.view)
+
+    def page_png(self, rid: int, n: int) -> bytes:
+        """Page n (1-based) of a PDF run as a PNG. 404 for other file types and pages that do not exist."""
+        blob, ctype, _ = self.get_blob(rid)
+        if ctype != "application/pdf":
+            raise DeskError("this run is not a PDF", 404)
+        try:
+            return locating.render_page(blob, n)
+        except Exception:  # noqa: BLE001 - no such page, or a PDF that cannot be rendered
+            raise DeskError("page not found", 404) from None
 
     def invoice_view(self, rid: int) -> dict:
         """The UBL invoice of an XML run, laid out for reading. 404 for other file types, 422 if the XML cannot be read."""

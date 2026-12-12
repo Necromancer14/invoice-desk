@@ -180,6 +180,15 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     def run_invoice(rid: int, user=Depends(need("viewer"))):
         return desk.invoice_view(rid)
 
+    @app.get("/api/runs/{rid}/locate")
+    def run_locate(rid: int, user=Depends(need("viewer"))):
+        return desk.locate(rid)
+
+    @app.get("/api/runs/{rid}/pages/{n}")
+    def run_page(rid: int, n: int, user=Depends(need("viewer"))):
+        return Response(desk.page_png(rid, n), media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+
     @app.post("/api/runs/{rid}/review")
     def review(rid: int, body: Review, user=Depends(need("reviewer"))):
         return desk.decide_review(rid, body.decision, user["sub"], body.edits, body.note)

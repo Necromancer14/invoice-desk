@@ -118,6 +118,11 @@ with sync_playwright() as pw:
             page.keyboard.press("Escape")
             # the review copilot with a suggestion, its findings and its steps opened
             page.evaluate("location.hash = '#/review'")
+            # a field pointed at on the original: the ring, its label and the pressed button
+            page.wait_for_selector(".rv-show .btn")
+            page.locator(".rv-show .btn").first.click()
+            page.wait_for_timeout(500)
+            axe(page, f"review show on invoice {lang}/{theme}")
             # each tab of the review panel, then the copilot with a suggestion
             for tab in ("fields", "timeline"):
                 page.locator(f"#rv-tab-{tab}").click()

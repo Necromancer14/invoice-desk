@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
 import { api } from "../api";
-import type { Fields, RunDetail as Run, RuleResult } from "../types";
-import { Err, FIELD_LABEL, STATUS_LABEL, can, day, money, num, pct, useApp } from "../common";
+import type { Fields, Located, Mark, RunDetail as Run, RuleResult } from "../types";
+import { Err, FIELD_LABEL, STATUS_LABEL, can, day, money, num, pct, tk, useApp } from "../common";
 import { Icon } from "../icons";
 import { typing } from "../CommandBar";
 import { failedFirst, verdict } from "../verdict";
@@ -11,9 +11,42 @@ import Copilot from "./Copilot";
 type Tab = "checks" | "copilot" | "fields" | "timeline";
 const TABS: Tab[] = ["checks", "copilot", "fields", "timeline"];
 
+/** Why nothing is marked on the original, when locate has no spot for the field. */
+const NOT_LOCATED: Record<string, string> = {
+  image: tk("Not located on this image"), no_text: tk("Not located on this image"),
+  not_found: tk("Not found on the invoice"), ambiguous: tk("Printed in more than one place, so not marked"),
+};
+
+export interface Pointing { loc: Located | null; mark: Mark | null; onShow: (m: Mark | null) => void }
+
+/** "Show on invoice" for a check that is about one field: marks the field on the original, or says why it cannot.
+ *  Shown only once locate has answered and the check maps to a field. */
+function ShowOn({ check, from, p }: { check: string; from: string; p?: Pointing }) {
+  const { t } = useApp();
+  const field = p?.loc?.checks[check];
+  const spot = field ? p?.loc?.fields[field] : undefined;
+  if (!p || !field || !spot) return null;
+  const on = p.mark?.check === check;
+  return (
+    <span className="rv-show">
+      <button className="btn ghost small" aria-pressed={on} onClick={() => p.onShow(on ? null : { field, check, from })}>
+        <Icon name="locate" size={15} />{t("Show on invoice")}
+      </button>
+      {/* the reason appears once, beside the button that was pressed */}
+      {on && p.mark?.from === from && "reason" in spot && <span className="muted small" role="status">{t(NOT_LOCATED[spot.reason])}</span>}
+    </span>
+  );
+}
+
+/** True when the check's field is drawn on the original right now. */
+const drawn = (check: string, p?: Pointing) => {
+  const f = p?.mark?.check === check ? p.loc?.fields[p.mark.field] : undefined;
+  return !!f && !("reason" in f);
+};
+
 /** The checks as rows: failed first (high risk, then would reject, then review), then those that could not run;
  *  passed checks fold behind one line. */
-export function CheckRows({ run }: { run: Run }) {
+export function CheckRows({ run, point }: { run: Run; point?: Pointing }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [run.id]);
@@ -21,7 +54,7 @@ export function CheckRows({ run }: { run: Run }) {
   const skipped = run.results.filter((r) => r.status === "skip");
   const passed = run.results.filter((r) => r.status === "pass");
   const row = (r: RuleResult) => (
-    <div key={r.key} className={`rv-ck st-${r.status}${r.risk === "high" ? " high" : ""}${r.severity === "reject" ? " reject" : ""}`} data-check={r.key}>
+    <div key={r.key} className={`rv-ck st-${r.status}${r.risk === "high" ? " high" : ""}${r.severity === "reject" ? " reject" : ""}${drawn(r.key, point) ? " on" : ""}`} data-check={r.key}>
       <span className="rv-sev" aria-hidden="true" />
       <div className="grow">
         <div className="rv-ck-name">{t(r.name)}</div>
@@ -32,6 +65,7 @@ export function CheckRows({ run }: { run: Run }) {
             <span>{r.status === "skip" ? t("Could not run") : r.severity === "reject" ? t("would reject") : t("sends to review")}</span>
           </div>
         )}
+        {r.status === "fail" && <ShowOn check={r.key} from="row" p={point} />}
       </div>
     </div>
   );
@@ -57,8 +91,8 @@ export function CheckRows({ run }: { run: Run }) {
 
 /** The right-hand panel of the review screen: the decision at the top, then the tabs.
  *  It owns the field edits and the note, so a correction made in Fields goes with Approve or Reject. */
-export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun }: {
-  run: Run; pos: number; total: number; onStep: (d: number) => void; onDone: (r: Run) => void; onRun: (r: Run) => void;
+export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, point }: {
+  run: Run; pos: number; total: number; onStep: (d: number) => void; onDone: (r: Run) => void; onRun: (r: Run) => void; point?: Pointing;
 }) {
   const { t, lang, role, toast, refreshCounts } = useApp();
   const base = run.extracted ?? ({} as Fields);
@@ -127,6 +161,7 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun }: 
         </div>
         <div className={`rv-verdict ${v.tone}`} data-check={v.check?.key}>
           <p><span className="rv-vlabel"><span className="dot" aria-hidden="true" />{v.label}</span>{" "}<bdi dir="auto">{v.text}</bdi></p>
+          {v.check && <ShowOn check={v.check.key} from="verdict" p={point} />}
         </div>
         <div className="rv-total">
           <bdi dir="ltr" className="rv-amt"><span className="num">{f.total == null ? "–" : num(f.total, 2)}</span>{f.currency && <span className="cur">{f.currency}</span>}</bdi>
@@ -170,7 +205,7 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun }: 
       </div>
       <div className="rv-scroll" id={`rv-pane-${tab}`} role="tabpanel" aria-labelledby={`rv-tab-${tab}`} tabIndex={0}>
         {tab !== "copilot" && <h2 className="sr-only">{TAB_LABEL[tab]}</h2>}
-        {tab === "checks" && <CheckRows run={run} />}
+        {tab === "checks" && <CheckRows run={run} point={point} />}
         {tab === "copilot" && <Copilot run={run} onRun={onRun} card />}
         {tab === "fields" && (
           <div className="col">
