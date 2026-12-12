@@ -140,7 +140,7 @@ class Tools:
             return self.last_checks["failed"]
         run = self.desk.get_run(self.rid)
         types = {r["key"]: r["type"] for r in self.desk.rules()}
-        return [dict(key=x["key"], type=types.get(x["key"])) for x in run.get("results") or []
+        return [dict(key=x["key"], type=types.get(x["key"]), detail=x.get("detail") or "") for x in run.get("results") or []
                 if x["status"] == "fail" and x["severity"] != "info"]
 
     def _own(self, rid) -> int:
@@ -245,7 +245,8 @@ class Tools:
         use = dict(base or {}, **chosen) if base is not None else chosen
         on = "reread" if base is not None else "run"
         out = self.desk.check_fields(rid, use, self.reread_confidence if base is not None else None)
-        failed = [dict(key=c["key"], type=c["type"]) for c in out["checks"] if c["status"] == "fail" and c["severity"] != "info"]
+        failed = [dict(key=c["key"], type=c["type"], detail=c.get("detail") or "") for c in out["checks"]
+                  if c["status"] == "fail" and c["severity"] != "info"]
         self.last_checks, self.checks_owed = dict(failed=failed, on=on), False
         result = dict(
             checked="the re-read fields" if on == "reread" else "the run's fields", today=out["today"], passed=out["passed"],
@@ -561,7 +562,7 @@ def investigate_rules(desk: Desk, rid: int, actor: str) -> dict:
                 earlier=ib.get("with_iban", 0), earlier_master=sum(u["count"] for u in ib.get("used", []) if u["iban"] == master),
                 runs=[u["latest_run"] for u in ib.get("used", [])][:3])
         elif typ == "qr_match":
-            add("qr_disagrees", "reject", detail=x["detail"][:160])
+            add("qr_disagrees", "reject", detail=x["detail"][:160], built_wrongly=qr_built_wrongly(x["detail"]))
         elif typ == "date_valid":
             add("date_problem", "reject", date=f.get("issue_date"))
         elif typ == "date_order":
@@ -672,6 +673,13 @@ def _clip(s, n: int) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", str(s or "")).strip()[:n]
 
 
+def qr_built_wrongly(detail: str | None) -> bool:
+    """True when the QR check failed because the QR itself is built wrongly (not base64, cut short, a wrong or missing
+    tag, lengths that count letters), not because its values disagree with the printed ones."""
+    d = detail or ""
+    return bool(d) and d != "no QR payload" and " vs printed " not in d and "differs from printed" not in d
+
+
 def guard_proposal(inv: Investigation, args, rewrites: int) -> dict:
     """The code guardrails on one propose() call. Both copilot stacks (the raw loop below and lc/copilot.py) call this,
     so what the model may say is decided in one place, by code.
@@ -697,6 +705,13 @@ def guard_proposal(inv: Investigation, args, rewrites: int) -> dict:
         return dict(counts=True, retry=(
             "a rejection needs at least one reason that rests on a check that failed (give its key in check). "
             f"Not accepted: {why}. Call run_checks if unsure, then propose again."))
+    # a reason resting on a QR check that failed because the QR is built wrongly carries the check's own words, so the
+    # portal says what is wrong with the QR rather than "it does not agree with the print", whatever the model wrote
+    by_key = {x["key"].lower(): x for x in failed}
+    for r in reasons:
+        x = by_key.get(r.get("check", ""))
+        if x and x.get("type") == "qr_match" and qr_built_wrongly(x.get("detail", "")):
+            r["qr_detail"] = x["detail"][:160]
     for text, why in dropped:
         inv.note_drop(text, why)
     if rec == "reject" and not reasons:    # nothing the checks support: do not suggest a rejection

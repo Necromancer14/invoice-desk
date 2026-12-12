@@ -707,6 +707,39 @@ def run_timeline(page: Page) -> None:
     check("timeline: Arabic wording", "اعتمدها" in last and "رقم الفاتورة" in last, last)
 
 
+def wrongly_built_qr(page: Page) -> None:
+    """A text invoice whose QR lengths count letters: the verdict and the copilot say what is wrong with the QR in the
+    check's own words, and the values read from it show in the Fields tab and the run detail with the note."""
+    sign_in(page)
+    # made-up payload: tag 1's length counts the 11 letters of the seller name, which is 21 bytes in UTF-8
+    payload = "AQvZhdmC2YfZiSDYp9mE2YbYrtmE2KkCDzMwMDAwMDAwMDAwMDAwMwMUMjAyNi0xMi0wN1QxMDozMDowMFoEBjExNS4wMAUFMTUuMDA="
+    rid = upload_text(page, "qr-letters.txt", "TAX INVOICE\nInvoice No: UIC-2026-0002\nIssue Date: 2026-10-01\nDue Date: 2026-11-01\n"
+                      "Seller: Acme Trading\nSeller VAT No: 300000000000003\nBuyer: Beta Foods\nCurrency: SAR\n\n"
+                      "Subtotal: 1,000.00 SAR\nVAT (15%): 150.00 SAR\nTotal (including VAT): 1,150.00 SAR\n"
+                      f"QR: {payload}\n")
+    page.wait_for_timeout(600)
+    check("QR built wrongly: the invoice waits for review", api(page, "GET", f"/runs/{rid}")["body"]["status"] == "needs_review")
+    page.evaluate(f"location.hash = '#/review/{rid}'")
+    page.wait_for_selector(".rv-decide")
+    verdict = page.locator(".rv-verdict").inner_text()
+    check("QR built wrongly: the verdict says the lengths count letters", "counts letters" in verdict and "printed" not in verdict, verdict)
+    open_tab(page, "fields")
+    qr = page.locator(".qr-list")
+    expect(qr).to_be_visible()
+    check("QR built wrongly: Fields tab shows the recovered values with the note",
+          "مقهى النخلة" in qr.inner_text() and page.get_by_text("Read from a wrongly built QR code").count() == 1, qr.inner_text())
+    open_tab(page, "copilot")
+    page.locator(".copilot").get_by_role("button", name="Investigate", exact=True).click()
+    expect(page.locator(".cp-rec")).to_be_visible()
+    text = page.locator(".cp-findings").first.inner_text()
+    check("QR built wrongly: the copilot reason says the QR is not built correctly",
+          "The QR code is not built correctly" in text and "agree" not in text, text)
+    page.evaluate(f"location.hash = '#/runs/{rid}'")
+    expect(page.locator(".qr-list")).to_be_visible()
+    check("QR built wrongly: the run detail shows the values and the note",
+          page.get_by_text("Read from a wrongly built QR code").count() == 1)
+
+
 def copilot_panel(page: Page) -> None:
     """Review copilot: the rule-based mode suggests with evidence and steps, changes no status, shows in the timeline and
     in Arabic; a viewer sees it without the button; Gemini mode (answered here by a stand-in, no network) shows its own
@@ -779,6 +812,8 @@ def copilot_panel(page: Page) -> None:
     page.get_by_role("button", name="Investigate with Gemini").click()
     expect(page.locator(".cp-summary")).to_contain_text("I suggest holding")
     expect(page.locator("#cp-reasons + .cp-findings .cp-src")).to_have_text("IBAN history")  # the lists render after the summary
+    # the earlier rule-based suggestion also cites IBAN history, so wait for the Gemini context item itself
+    expect(page.locator(".cp-context")).to_contain_text("One earlier invoice was rejected", timeout=5000)
     check("copilot: Gemini items show their source label and sit under Reasons and Context",
           page.locator("#cp-reasons + .cp-findings .cp-src").inner_text() == "IBAN history"
           and "One earlier invoice was rejected" in page.locator(".cp-context").inner_text())
@@ -979,7 +1014,7 @@ def app_layout(page: Page) -> None:
 
 
 CHECKS = [ambient_light, hover_motion, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
-          vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
+          vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":
     with sync_playwright() as pw:

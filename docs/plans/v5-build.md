@@ -104,6 +104,13 @@ shows that instead of "does not agree with the printed values".
 (b) Recovered QR values (lengths that count letters) are shown for text invoices too, in the Fields tab and the run
 detail, with the same note as for XML.
 
+Built. (a) `agent.qr_built_wrongly(detail)` tells a QR built wrongly from one that disagrees with the print; the
+rule-based `qr_disagrees` finding carries `built_wrongly`, and `guard_proposal` attaches `qr_detail` to an AI reason
+resting on such a QR check (both stacks share the guard). The copilot shows "The QR code is not built correctly: ...";
+the verdict already used the check's own detail. (b) The portal decodes every QR payload the same way whatever the
+file type, so text invoices already showed recovered values; `ui_check.wrongly_built_qr` now proves it for the
+Fields tab and the run detail.
+
 ## Last steps
 
 `tools/ui_check.py` and `tools/a11y_check.py` updated for the new layout; all checks run (pytest, type check, i18n,

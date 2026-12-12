@@ -182,3 +182,10 @@ def test_mobile_has_a_top_bar_a_bottom_bar_and_a_sheet_between_them():
     # the sheet must not hide under the bars, which sit outside the shell layer
     assert re.search(r"\.side, \.shell\.rail \.side, \.side-scrim \{ top: 56px; bottom: calc\(61px", mobile)
     assert ':root[dir="rtl"] .side { transform: translateX(105%); }' in mobile
+
+
+def test_copilot_says_what_is_wrong_with_a_wrongly_built_qr():
+    cp = (WEB / "views" / "Copilot.tsx").read_text(encoding="utf-8")
+    # the rule-based finding and an AI reason both carry the check's own words when the QR itself is built wrongly
+    assert "f.built_wrongly" in cp and 'typeof it.qr_detail === "string"' in cp
+    assert cp.count("qrBuiltWrongly(") >= 3     # defined once, used for both stacks

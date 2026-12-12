@@ -106,6 +106,7 @@
   "Original invoice": "الفاتورة الأصلية",
   "Open the original": "فتح الأصل",
   "Show on invoice": "عرض على الفاتورة",
+  "The QR code is not built correctly: {detail}. Ask the vendor for a corrected invoice.": "رمز QR غير مبني بشكل صحيح: {detail}. اطلب من المورّد فاتورة مصحّحة.",
   "Loading the dashboard": "جارٍ تحميل لوحة المتابعة",
   "Document": "المستند",
   "Queue": "القائمة",

@@ -3,6 +3,10 @@ import { api, session } from "../api";
 import type { CopilotStep, Finding, Item, Proposal, Recommendation, RunDetail, Source } from "../types";
 import { Err, FIELD_LABEL, can, money, num, pct, tk, useApp, when } from "../common";
 import { Icon } from "../icons";
+import type { Lang } from "../i18n";
+import { reason } from "../reasons";
+
+type T = (s: string, v?: Record<string, string | number>) => string;
 
 /** What the copilot suggests, as a sentence and as a short word for the timeline. */
 export const REC_LABEL: Record<Recommendation, string> = {
@@ -22,6 +26,11 @@ const PO_STATUS: Record<string, string> = {
   found: tk("found"), not_found: tk("not found"), matched: tk("within the order"), over: tk("above the order"), closed: tk("closed"),
   vendor_mismatch: tk("belongs to another vendor"), currency_mismatch: tk("in another currency"), no_po: tk("no PO number"),
 };
+
+/** A QR code that is built wrongly, in the QR check's own words (translated where the portal knows them). */
+function qrBuiltWrongly(detail: string, t: T, lang: Lang): string {
+  return t("The QR code is not built correctly: {detail}. Ask the vendor for a corrected invoice.", { detail: own(reason(detail, t, lang)) });
+}
 
 /** A name or number inside a translated sentence keeps its own direction. */
 const own = (s: unknown) => `⁨${s ?? "–"}⁩`;
@@ -50,7 +59,11 @@ function FindingText({ f }: { f: Finding }) {
       text = t("The IBAN on the invoice (ending {inv}) is not the one in the vendor master (ending {master}). Confirm the change with the vendor through a contact you already hold before paying.", { inv: own(v("invoice_end")), master: own(v("master_end")) });
       if ((f.earlier_master as number) > 0) text += " " + t("{n} earlier invoices from this vendor used the IBAN in the vendor master.", { n: f.earlier_master as number });
       break;
-    case "qr_disagrees": text = t("The QR code does not agree with the printed values. Ask the vendor for a corrected invoice."); break;
+    case "qr_disagrees":
+      // a QR built wrongly is a different problem from one whose values disagree: say which, in the check's own words
+      text = f.built_wrongly ? qrBuiltWrongly(String(f.detail ?? ""), t, lang)
+        : t("The QR code does not agree with the printed values. Ask the vendor for a corrected invoice.");
+      break;
     case "date_problem": text = t("The issue date {date} is in the future or not a real date. Ask the vendor for a corrected invoice.", { date: own(v("date")) }); break;
     case "due_before_issue": text = t("The due date {due} is before the issue date {issue}. Check with the vendor whether one of them is a typing error.", { due: own(v("due")), issue: own(v("issue")) }); break;
     case "vendor_vat_differs": text = t("The seller VAT number on the invoice ({inv}) is not the one in the vendor master ({master}). Verify it with the vendor before paying.", { inv: own(v("invoice_vat")), master: own(v("master_vat")) }); break;
@@ -96,8 +109,11 @@ const SOURCE_LABEL: Record<Source, string> = {
 /** A reason or a context item: the source label, then the text (worded here for the rule-based copilot, as sent for Gemini). */
 export function ItemRow({ it }: { it: Item }) {
   const { t, lang } = useApp();
+  // an AI reason resting on a QR check that failed because the QR is built wrongly: the guard attached the check's
+  // own words, which are shown instead of the model's (it may have said the QR disagrees with the print)
   const text = "code" in it ? <FindingText f={{ ...it, effect: it.effect ?? "info" } as Finding} />
-    : <span dir="auto">{lang === "ar" ? it.ar || it.en : it.en || it.ar}</span>;
+    : typeof it.qr_detail === "string" ? <span>{qrBuiltWrongly(it.qr_detail, t, lang)}</span>
+      : <span dir="auto">{lang === "ar" ? it.ar || it.en : it.en || it.ar}</span>;
   return <li className={`e-${it.effect ?? "info"}`}><span className="cp-src">{t(SOURCE_LABEL[it.source] ?? SOURCE_LABEL.invoice)}</span>{text}</li>;
 }
 

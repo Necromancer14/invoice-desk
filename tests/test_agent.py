@@ -499,6 +499,52 @@ def test_a_reason_about_the_document_must_name_a_check_that_failed():
     assert [s["result"]["why"][:10] for s in p["steps"] if s["tool"] == "guard"] == ["a reason a", "it rests o"]
 
 
+# ------------------------------------------------------- a QR built wrongly is described in the check's own words
+# made-up payload: tag 1's length counts the 11 letters of the seller name, which is 21 bytes in UTF-8
+LETTERS_QR = "AQvZhdmC2YfZiSDYp9mE2YbYrtmE2KkCDzMwMDAwMDAwMDAwMDAwMwMUMjAyNi0xMi0wN1QxMDozMDowMFoEBjExNS4wMAUFMTUuMDA="
+QR_EN, QR_AR = "The QR code is wrong.", "رمز الاستجابة السريعة خاطئ."
+
+
+def letters_qr_run(d: Desk) -> int:
+    rid = d.submit("qr.txt", (GOOD + f"QR: {LETTERS_QR}\n").encode(), "text/plain", "rev")
+    assert d.get_run(rid)["status"] == "needs_review"
+    return rid
+
+
+def test_qr_built_wrongly_tells_structure_from_disagreement():
+    from invoice_desk.agent import qr_built_wrongly
+    assert qr_built_wrongly("QR length counts letters, not bytes: seller name: length says 11, the value is 21 bytes")
+    assert qr_built_wrongly("QR payload is not valid base64")
+    assert not qr_built_wrongly("QR total 115.00 vs printed 1150.00")
+    assert not qr_built_wrongly("QR seller name differs from printed name")
+    assert not qr_built_wrongly("QR date 2026-10-02 vs printed issue date 2026-10-01")
+    assert not qr_built_wrongly("no QR payload") and not qr_built_wrongly(None) and not qr_built_wrongly("")
+
+
+def test_rule_based_qr_finding_says_whether_the_qr_is_built_wrongly(desk):
+    p = investigate(desk, letters_qr_run(desk), "rev")
+    f = [x for x in p["reasons"] if x["code"] == "qr_disagrees"][0]
+    assert f["built_wrongly"] is True and f["detail"].startswith("QR length counts letters, not bytes")
+    d = seeded()
+    f = [x for x in investigate(d, submit(d, "inv-006.txt"), "rev")["reasons"] if x["code"] == "qr_disagrees"][0]
+    assert f["built_wrongly"] is False and " vs printed " in f["detail"]
+
+
+def test_ai_reason_on_a_wrongly_built_qr_carries_the_checks_detail(desk):
+    rid = letters_qr_run(desk)
+    p = investigate_gemini(desk, rid, "rev", None, chat([[call("get_invoice", id=rid)], [propose(
+        "reject", en="I suggest rejecting because the QR code is wrong.", ar="أقترح الرفض لأن رمز الاستجابة السريعة خاطئ.",
+        reasons=[item(QR_EN, QR_AR, "checks", "qr-agrees")])]], []))
+    assert p["recommendation"] == "reject"
+    assert p["reasons"][0]["qr_detail"].startswith("QR length counts letters, not bytes: seller name")
+    d = seeded()
+    rid = submit(d, "inv-006.txt")                         # the QR disagrees with the print: no detail is attached
+    p = investigate_gemini(d, rid, "rev", None, chat([[call("get_invoice", id=rid)], [propose(
+        "reject", en="I suggest rejecting because the QR code is wrong.", ar="أقترح الرفض لأن رمز الاستجابة السريعة خاطئ.",
+        reasons=[item(QR_EN, QR_AR, "checks", "qr-agrees")])]], []))
+    assert [r["check"] for r in p["reasons"]] == ["qr-agrees"] and "qr_detail" not in p["reasons"][0]
+
+
 def test_run_checks_runs_the_whole_rule_set_in_code_and_saves_nothing():
     d = seeded()
     rid = submit(d, "inv-083.txt")
