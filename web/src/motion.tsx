@@ -23,7 +23,7 @@ export function setReduceMotion(on: boolean) {
 export function useMotionSetup() {
   useEffect(() => {
     const move = (e: PointerEvent) => {
-      const el = (e.target as Element | null)?.closest?.(".btn, .glow") as HTMLElement | null;
+      const el = (e.target as Element | null)?.closest?.(".btn, .glow, .nav button, .chip, .roles button") as HTMLElement | null;
       if (!el) return;
       const r = el.getBoundingClientRect();
       el.style.setProperty("--gx", `${e.clientX - r.left}px`);

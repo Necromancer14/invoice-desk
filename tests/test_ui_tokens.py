@@ -70,6 +70,28 @@ def test_motion_is_off_under_reduced_motion_and_the_switch():
         assert props <= {"transform", "opacity"}, (name, props)
 
 
+def test_ambient_light_is_strong_enough_to_see_and_starts_moving():
+    """The light was running but invisible: 8% at a soft centre-to-edge fade, drifting from a standstill. It now has a
+    firm core, a peak that matches the contrast-checked token, and starts mid-drift (tools/ui_check.py measures it)."""
+    tokens = __import__("json").loads((WEB.parent / "docs" / "ui" / "v5-options" / "tokens.json").read_text(encoding="utf-8"))
+    light = re.search(r":root\s*\{([^}]*)\}", CSS).group(1)
+    dark = re.search(r":root\[data-theme=\"dark\"\]\s*\{([^}]*)\}", CSS).group(1)
+    for block, mode in ((light, "light"), (dark, "dark")):
+        alpha = float(re.search(r"--amb-alpha:\s*([\d.]+)", block).group(1))
+        assert alpha == float(tokens["nakheel"][mode]["ambAlpha"]), "the CSS peak must be the one checked for contrast"
+    rule = re.search(r"\.amb i \{([^}]*)\}", CSS).group(1)
+    assert re.search(r"animation: amb-a \d+s -\d+s", rule), "starts mid-drift"
+    for blob in ("e1", "g1", "e2"):
+        assert re.search(r"\.amb \." + blob + r" \{[^}]*radial-gradient\(closest-side, var\(--amb-[eg]\) 22%", CSS), blob
+
+
+def test_every_hover_target_moves_not_only_btn():
+    for sel in (".nav button::after", ".chip::before", ".roles button::before"):
+        assert sel in CSS
+    assert ".chip:hover, .roles button:hover { transform: translateY(-1.5px); }" in CSS
+    assert ".nav button, .chip, .roles button" in (WEB / "src" / "motion.tsx").read_text(encoding="utf-8")
+
+
 def test_light_is_the_default_theme_and_motion_choice_is_restored():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert '==="dark"?"dark":"light"' in html

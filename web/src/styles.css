@@ -37,7 +37,7 @@
   --paper: #FFFFFF; --paper-ink: #1A1D1B; --paper-muted: #5A5F5B; --paper-line: #E2E2DC; --paper-2: #F6F6F2; --paper-focus: #1F5FD6;
   --scrim: rgb(20 24 28 / .34); --btn-glow: #FFFFFF; --sheen: rgb(255 255 255 / .22);
   /* the moving light: its colours and its brightest opacity (contrast is checked at that point) */
-  --amb-e: #0F8A62; --amb-g: #D9A93A; --amb-alpha: .08; --glow-alpha: .10;
+  --amb-e: #0F8A62; --amb-g: #D9A93A; --amb-alpha: .10; --glow-alpha: .10;
   --float: 0 0 0 1px rgb(17 20 18 / .05), 0 1px 2px rgb(17 20 18 / .04), 0 18px 44px -22px rgb(17 20 18 / .22);
   --paper-sh: 0 0 0 1px rgb(17 20 18 / .05), 0 14px 36px -18px rgb(17 20 18 / .25);
   --ease: cubic-bezier(.2, .9, .25, 1.08); --dur: 260ms;
@@ -69,7 +69,7 @@
   --focus: #7FB0FF; --hl: #E9B949;
   --paper: #FBFAF7; --paper-ink: #1A1D1B; --paper-muted: #5A5F5B; --paper-line: #E2E2DC; --paper-2: #F2F1EC; --paper-focus: #1F5FD6;
   --scrim: rgb(0 0 0 / .5); --btn-glow: #FFFFFF; --sheen: rgb(255 255 255 / .22);
-  --amb-e: #34D399; --amb-g: #E9B949; --amb-alpha: .08; --glow-alpha: .12;
+  --amb-e: #34D399; --amb-g: #E9B949; --amb-alpha: .10; --glow-alpha: .12;
   --float: 0 0 0 1px rgb(255 255 255 / .06), 0 26px 64px -26px rgb(0 0 0 / .85);
   --paper-sh: 0 20px 50px -20px rgb(0 0 0 / .8);
   --sh-1: 0 0 0 1px rgb(255 255 255 / .02); --sh-2: 0 34px 90px -10px rgb(0 0 0 / .8), 0 0 0 1px rgb(255 255 255 / .06);
@@ -571,17 +571,24 @@ td.td-actions .btn + .btn { margin-inline-start: var(--s1); }
 body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var(--bg-to) 100%) fixed; }
 .shell, .login { position: relative; z-index: 1; }
 
-/* the slow light: a fixed layer behind every page; on the review screen fainter and slower */
+/* the slow light: a fixed layer behind every page; on the review screen fainter and slower.
+   It has to be seen to be worth having. Three things keep it visible (tools/ui_check.py measures both):
+   - a firm core (full strength out to 22% of the radius) so the edge it moves has some slope; a plain
+     centre-to-edge fade spread 18 levels of colour over 450 px and drifting it changed nothing a person can see;
+   - 20 to 28 s cycles over about a quarter of the screen;
+   - a negative delay, so the light is already mid-drift when a page opens (ease-in-out starts at zero speed, and
+     the first seconds are the ones anyone looks at).
+   The peak opacity is the one checked for contrast (ambAlpha in docs/ui/v5-options/tokens.json). */
 .amb { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-.amb i { position: absolute; border-radius: 50%; opacity: var(--amb-alpha); will-change: transform; animation: amb-a 38s ease-in-out infinite alternate; }
-.amb .e1 { width: 62vmax; height: 62vmax; left: -18vmax; top: -30vmax; background: radial-gradient(closest-side, var(--amb-e), transparent); }
-.amb .g1 { width: 48vmax; height: 48vmax; right: -14vmax; top: 10vmax; background: radial-gradient(closest-side, var(--amb-g), transparent); animation-name: amb-b; animation-duration: 46s; }
-.amb .e2 { width: 40vmax; height: 40vmax; left: 30%; bottom: -26vmax; background: radial-gradient(closest-side, var(--amb-e), transparent); animation-name: amb-c; animation-duration: 54s; }
-.amb.calm i { opacity: calc(var(--amb-alpha) * .6); animation-duration: 64s; }
-.amb.calm .g1 { animation-duration: 76s; } .amb.calm .e2 { animation-duration: 88s; }
-@keyframes amb-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(14vmax, 8vmax) scale(1.08); } }
-@keyframes amb-b { from { transform: translate(0, 0) scale(1.05); } to { transform: translate(-12vmax, 10vmax) scale(.95); } }
-@keyframes amb-c { from { transform: translate(0, 0); } to { transform: translate(-10vmax, -8vmax); } }
+.amb i { position: absolute; border-radius: 50%; opacity: var(--amb-alpha); will-change: transform; animation: amb-a 20s -7s ease-in-out infinite alternate; }
+.amb .e1 { width: 44vmax; height: 44vmax; left: -10vmax; top: -16vmax; background: radial-gradient(closest-side, var(--amb-e) 22%, transparent); }
+.amb .g1 { width: 36vmax; height: 36vmax; right: -6vmax; top: 8vmax; background: radial-gradient(closest-side, var(--amb-g) 22%, transparent); animation-name: amb-b; animation-duration: 24s; animation-delay: -10s; }
+.amb .e2 { width: 36vmax; height: 36vmax; left: 24%; bottom: -14vmax; background: radial-gradient(closest-side, var(--amb-e) 22%, transparent); animation-name: amb-c; animation-duration: 28s; animation-delay: -12s; }
+.amb.calm i { opacity: calc(var(--amb-alpha) * .6); animation-duration: 32s; }
+.amb.calm .g1 { animation-duration: 38s; } .amb.calm .e2 { animation-duration: 45s; }
+@keyframes amb-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(26vmax, 14vmax) scale(1.15); } }
+@keyframes amb-b { from { transform: translate(0, 0) scale(1.08); } to { transform: translate(-24vmax, 18vmax) scale(.9); } }
+@keyframes amb-c { from { transform: translate(0, 0); } to { transform: translate(-22vmax, -16vmax); } }
 :root.tab-hidden .amb i { animation-play-state: paused; }
 
 /* chrome on the page; panels float */
@@ -590,7 +597,6 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 :root[data-theme="dark"] .panel { border-color: var(--line); }
 .modal { box-shadow: var(--sh-2); }
 .page-head h1 { font-size: 24px; letter-spacing: -.01em; }
-.nav button[aria-current="page"]::before { inset-inline-start: -12px; }
 .nav .count { background: var(--ink-2); color: var(--surface); }
 
 /* figures: condensed, tabular */
@@ -628,6 +634,22 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 .glow:hover::before { opacity: var(--glow-alpha); }
 .glow.soft:hover::before { opacity: calc(var(--glow-alpha) * .6); }
 
+/* the controls that are not .btn: sidebar items get the soft glow (they sit on the page, so it is checked over the
+   gradient), chips and the sign-in roles also lift and press like buttons. Before this, hovering "Upload invoices" in
+   the sidebar, or any chip, did nothing at all. */
+.nav button, .chip, .roles button { position: relative; isolation: isolate; overflow: hidden; }
+.nav button::after, .chip::before, .roles button::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 160px; height: 160px; margin: -80px 0 0 -80px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
+}
+.nav button:hover::after { opacity: calc(var(--glow-alpha) * .6); }
+.chip:hover::before, .roles button:hover::before { opacity: var(--glow-alpha); }
+.chip, .roles button { transition: transform 160ms var(--ease); }
+.chip:hover, .roles button:hover { transform: translateY(-1.5px); }
+.chip:active, .roles button:active { transform: scale(.98); transition-duration: 80ms; }
+/* the selection bar now sits inside the item, which clips to its rounded shape */
+.nav button[aria-current="page"]::before { inset-inline-start: 0; }
+
 /* settings switch */
 .switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface-2); padding: 0; cursor: pointer; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink-2); transition: transform 200ms var(--ease); }
@@ -640,9 +662,9 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 
 /* reduced motion: the device setting or the Settings switch. Nothing drifts, shimmers, counts, slides or lifts */
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }
-:root[data-motion="reduce"] .btn:hover, :root[data-motion="reduce"] .btn:active { transform: none !important; }
+:root[data-motion="reduce"] :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
-  .btn:hover, .btn:active { transform: none !important; }
+  :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
   .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); }
 }

@@ -119,13 +119,17 @@ def main() -> int:
                         rows.append((fg, f"{end}+{light}", need, f"over the {name} ambient light at its brightest", (light, end)))
         if "glowAlpha" in opt["light"]:  # the glow that follows the pointer: emerald on cards, white on filled buttons
             rows += [(fg, "surface+glow", need, "under the pointer glow at its brightest", ("brand", "surface", "glowAlpha")) for fg, need in AMBIENT_TEXT]
+            # sidebar items sit on the page, so their (soft, 0.6x) glow is laid over the gradient
+            rows += [(fg, f"{end}+soft glow", need, "sidebar item under the soft pointer glow", ("brand", end, "glowAlpha*0.6"))
+                     for end in ("bgFrom", "bgTo") for fg, need in AMBIENT_TEXT]
             rows += [("onBrand", "brand+white glow", TEXT, "primary button under the pointer glow", ("#FFFFFF", "brand", "glowAlpha"))]
         for fg, bg, need, what, amb in rows:
             cells = []
             for mode in ("light", "dark"):
                 t = opt[mode]
                 pick = lambda k: k if k.startswith("#") else t[k]  # noqa: E731
-                back = blend(pick(amb[0]), pick(amb[1]), float(t[amb[2] if len(amb) > 2 else "ambAlpha"])) if amb else t[bg]
+                key, _, scale = (amb[2] if amb and len(amb) > 2 else "ambAlpha").partition("*")
+                back = blend(pick(amb[0]), pick(amb[1]), float(t[key]) * float(scale or 1)) if amb else t[bg]
                 r = ratio(t[fg], back)
                 ok = r >= need
                 if not ok:

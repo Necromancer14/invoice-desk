@@ -518,7 +518,8 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
             f = (WEB_DIST / path).resolve()
             if path and WEB_DIST.resolve() in f.parents and f.is_file():
                 return FileResponse(f)
-            return FileResponse(WEB_DIST / "index.html")
+            # the page names the hashed bundles, so a browser must ask again each time or it keeps an old build
+            return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

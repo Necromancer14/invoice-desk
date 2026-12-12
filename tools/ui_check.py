@@ -1,16 +1,20 @@
 """Behaviour checks for the portal in a real browser, against a running server. No screenshots.
 
-    py tools/ui_check.py [base_url]        (default http://127.0.0.1:8000; start the server with an empty database)
+    py tools/ui_check.py [base_url] [--only=name,name]   (default http://127.0.0.1:8000; start the server with an empty database)
 
 Exits non-zero with the failing checks listed. tools/e2e.py is the walk-through that also takes screenshots.
 """
+import io
 import re
 import sys
 import time
 
+from PIL import Image, ImageChops
 from playwright.sync_api import Page, expect, sync_playwright
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--only=")]
+ONLY = {n for a in sys.argv[1:] if a.startswith("--only=") for n in a.removeprefix("--only=").split(",")}
+BASE = ARGS[0] if ARGS else "http://127.0.0.1:8000"
 failures: list[str] = []
 
 
@@ -546,6 +550,7 @@ def copilot_panel(page: Page) -> None:
     page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
     page.get_by_role("button", name="Investigate with Gemini").click()
     expect(page.locator(".cp-summary")).to_contain_text("I suggest holding")
+    expect(page.locator("#cp-reasons + .cp-findings .cp-src")).to_have_text("IBAN history")  # the lists render after the summary
     check("copilot: Gemini items show their source label and sit under Reasons and Context",
           page.locator("#cp-reasons + .cp-findings .cp-src").inner_text() == "IBAN history"
           and "One earlier invoice was rejected" in page.locator(".cp-context").inner_text())
@@ -600,13 +605,81 @@ def copilot_evaluation(page: Page) -> None:
     check("copilot evaluation: Arabic has no English figure labels", "deferred" not in ar and "could read" not in ar)
 
 
-CHECKS = [mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+def _frame(page: Page) -> Image.Image:
+    """The viewport, shrunk 8x with a box filter: text edges average away, a soft light does not."""
+    im = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    return im.resize((im.width // 8, im.height // 8), Image.BOX)
+
+
+def _changed(a: Image.Image, b: Image.Image, level: int) -> float:
+    """Share of the frame whose colour moved by at least `level` (of 255)."""
+    h = ImageChops.difference(a, b).convert("L").histogram()
+    return sum(h[level:]) / sum(h)
+
+
+def ambient_light(page: Page) -> None:
+    """The ambient light is on screen and visibly moving (in both themes, on the dashboard and the review screen), and
+    stands still under reduced motion. It once ran at a strength and speed nobody could see, so this measures pixels:
+    the page with the light against the page without it, and two frames two seconds apart."""
+    sign_in(page)
+    load_samples(page, ["inv-003.txt", "inv-016.pdf", "inv-089.txt"])
+    for theme in ("light", "dark"):
+        # the review screen's light is the calm one (0.6x, slower), so its step is measured from 2 levels, not 3
+        for where, visible_min, moving_min, step in (("dashboard", 0.04, 0.01, 3), ("review", 0.01, 0.003, 2)):
+            page.evaluate(f"localStorage.setItem('id-theme', '{theme}'); location.hash = '#/{where}'; location.reload()")
+            page.wait_for_selector(".amb i")
+            page.mouse.move(2, 600)
+            page.wait_for_timeout(1200)  # let the page settle in; the light itself starts mid-drift
+            first = _frame(page)
+            page.wait_for_timeout(2000)
+            moving = _changed(first, _frame(page), step)
+            check(f"ambient light moves over 2 s ({where}, {theme})", moving >= moving_min, f"{moving:.4f} of the frame changed, want {moving_min}")
+            page.evaluate("document.getAnimations().forEach(a => a.pause())")
+            with_light = _frame(page)
+            page.evaluate("document.querySelector('.amb').style.visibility = 'hidden'")
+            shown = _changed(with_light, _frame(page), 6)
+            check(f"ambient light is visible, not hidden behind opaque surfaces ({where}, {theme})", shown >= visible_min, f"{shown:.4f} of the frame lit, want {visible_min}")
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("localStorage.setItem('id-theme', 'light'); location.hash = '#/dashboard'; location.reload()")
+    page.wait_for_selector(".amb i")
+    page.wait_for_timeout(800)
+    first = _frame(page)
+    page.wait_for_timeout(1500)
+    check("ambient light stands still under reduced motion", _changed(first, _frame(page), 2) == 0)
+    page.emulate_media(reduced_motion="no-preference")
+
+
+def hover_motion(page: Page) -> None:
+    """Buttons lift with the pointer glow and primary buttons pass a sheen; sidebar items and chips respond too."""
+    sign_in(page)
+    load_samples(page, ["inv-003.txt"])
+    page.evaluate("location.hash = '#/dashboard'; location.reload()")
+    up = page.locator(".btn.primary", has_text="Upload invoices")
+    expect(up).to_be_visible()
+    page.mouse.move(2, 600)
+    page.wait_for_timeout(300)
+    box = up.bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(250)
+    got = up.evaluate("e => [getComputedStyle(e).transform, getComputedStyle(e, '::before').opacity, getComputedStyle(e, '::after').animationName]")
+    check("Upload invoices button lifts, glows and passes a sheen on hover", got[0].endswith("-1.5)") and float(got[1]) > 0 and got[2] == "sheen", str(got))
+    item = page.locator(".nav button", has_text="Upload invoices")
+    item.hover()
+    page.wait_for_timeout(400)
+    check("sidebar item glows under the pointer", float(item.evaluate("e => getComputedStyle(e, '::after').opacity")) > 0)
+    chip = page.locator(".side-foot .chip").first
+    chip.hover()
+    page.wait_for_timeout(250)
+    check("chip lifts on hover", chip.evaluate("e => getComputedStyle(e).transform").endswith("-1.5)"))
+
+
+CHECKS = [ambient_light, hover_motion, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        for fn in CHECKS:
+        for fn in [f for f in CHECKS if not ONLY or f.__name__ in ONLY]:
             ctx = browser.new_context(viewport={"width": 1360, "height": 860})
             page = ctx.new_page()
             errors: list[str] = []

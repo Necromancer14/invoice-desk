@@ -21,6 +21,14 @@ def test_requires_login(client):
     assert client.get("/api/runs", headers={"Authorization": "Bearer junk.junk"}).status_code == 401
 
 
+def test_portal_page_is_never_served_stale(client):
+    """index.html names the hashed bundles; without no-cache a browser may keep an old page, and with it an old build."""
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert r.headers["cache-control"] == "no-cache"
+    assert client.get("/review/12").headers["cache-control"] == "no-cache"  # deep links get the same page
+
+
 def test_roles(client):
     v, r, a = H(client, "viewer"), H(client, "reviewer"), H(client, "admin")
     f = {"files": ("a.txt", GOOD, "text/plain")}

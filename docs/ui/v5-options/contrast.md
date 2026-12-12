@@ -148,39 +148,49 @@ Quiet neutrals on a soft emerald-to-sand ground, one emerald for action and sele
 | `text2` on `bgFrom` | rail icons on the gradient, emerald end (needs 3.0) | 8.51 | 11.58 |
 | `text2` on `bgTo` | rail icons on the gradient, sand end (needs 3.0) | 8.59 | 11.91 |
 | `focus` on `bgFrom` | focus ring on the gradient (needs 3.0) | 4.91 | 8.50 |
-| `text` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 14.49 | 14.75 |
-| `text2` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 7.77 | 10.14 |
-| `muted` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.65 | 6.20 |
-| `risk` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.78 | 7.35 |
-| `lineStrong` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.50 | 4.05 |
-| `text` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 14.58 | 15.30 |
-| `text2` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 7.82 | 10.52 |
-| `muted` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.68 | 6.43 |
-| `risk` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.81 | 7.62 |
-| `lineStrong` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.53 | 4.20 |
-| `text` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 16.77 | 14.23 |
-| `text2` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 8.99 | 9.79 |
-| `muted` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 5.39 | 5.98 |
-| `risk` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 5.53 | 7.09 |
-| `lineStrong` on `surface+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 4.06 | 3.91 |
-| `text` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 15.10 | 14.77 |
-| `text2` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 8.10 | 10.16 |
-| `muted` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.85 | 6.21 |
-| `risk` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.98 | 7.36 |
-| `lineStrong` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 3.0) | 3.65 | 4.06 |
-| `text` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 15.23 | 15.22 |
-| `text2` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 8.16 | 10.46 |
-| `muted` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.89 | 6.40 |
-| `risk` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.02 | 7.58 |
-| `lineStrong` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 3.0) | 3.68 | 4.18 |
-| `text` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 17.46 | 14.20 |
-| `text2` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 9.36 | 9.77 |
-| `muted` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.61 | 5.97 |
-| `risk` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.76 | 7.07 |
-| `lineStrong` on `surface+ambG` | over the gold ambient light at its brightest (needs 3.0) | 4.22 | 3.90 |
+| `text` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 14.13 | 14.14 |
+| `text2` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 7.58 | 9.72 |
+| `muted` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.54 | 5.94 |
+| `risk` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.66 | 7.04 |
+| `lineStrong` on `bgFrom+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.42 | 3.88 |
+| `text` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 14.22 | 14.71 |
+| `text2` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 7.62 | 10.12 |
+| `muted` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.57 | 6.18 |
+| `risk` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 4.69 | 7.33 |
+| `lineStrong` on `bgTo+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.44 | 4.04 |
+| `text` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 16.28 | 13.62 |
+| `text2` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 8.72 | 9.37 |
+| `muted` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 5.23 | 5.73 |
+| `risk` on `surface+ambE` | over the emerald ambient light at its brightest (needs 4.5) | 5.37 | 6.79 |
+| `lineStrong` on `surface+ambE` | over the emerald ambient light at its brightest (needs 3.0) | 3.94 | 3.74 |
+| `text` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 14.97 | 14.21 |
+| `text2` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 8.02 | 9.77 |
+| `muted` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.81 | 5.97 |
+| `risk` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.94 | 7.08 |
+| `lineStrong` on `bgFrom+ambG` | over the gold ambient light at its brightest (needs 3.0) | 3.62 | 3.90 |
+| `text` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 15.06 | 14.69 |
+| `text2` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 8.07 | 10.10 |
+| `muted` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.84 | 6.18 |
+| `risk` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 4.5) | 4.97 | 7.32 |
+| `lineStrong` on `bgTo+ambG` | over the gold ambient light at its brightest (needs 3.0) | 3.64 | 4.03 |
+| `text` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 17.17 | 13.66 |
+| `text2` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 9.21 | 9.40 |
+| `muted` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.52 | 5.74 |
+| `risk` on `surface+ambG` | over the gold ambient light at its brightest (needs 4.5) | 5.66 | 6.81 |
+| `lineStrong` on `surface+ambG` | over the gold ambient light at its brightest (needs 3.0) | 4.15 | 3.75 |
 | `text` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 15.80 | 13.15 |
 | `text2` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 8.47 | 9.04 |
 | `muted` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 5.08 | 5.53 |
 | `risk` on `surface+glow` | under the pointer glow at its brightest (needs 4.5) | 5.21 | 6.55 |
 | `lineStrong` on `surface+glow` | under the pointer glow at its brightest (needs 3.0) | 3.82 | 3.61 |
+| `text` on `bgFrom+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 14.51 | 14.91 |
+| `text2` on `bgFrom+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 7.78 | 10.26 |
+| `muted` on `bgFrom+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 4.66 | 6.27 |
+| `risk` on `bgFrom+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 4.78 | 7.43 |
+| `lineStrong` on `bgFrom+soft glow` | sidebar item under the soft pointer glow (needs 3.0) | 3.51 | 4.10 |
+| `text` on `bgTo+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 14.61 | 15.58 |
+| `text2` on `bgTo+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 7.83 | 10.71 |
+| `muted` on `bgTo+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 4.69 | 6.55 |
+| `risk` on `bgTo+soft glow` | sidebar item under the soft pointer glow (needs 4.5) | 4.82 | 7.76 |
+| `lineStrong` on `bgTo+soft glow` | sidebar item under the soft pointer glow (needs 3.0) | 3.53 | 4.28 |
 | `onBrand` on `brand+white glow` | primary button under the pointer glow (needs 4.5) | 6.05 | 10.52 |
