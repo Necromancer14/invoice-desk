@@ -1,3 +1,38 @@
+# Release: invoice-desk v5
+
+A new look and feel for the portal (the "Nakheel" design), chosen from three static mocks in `docs/ui/v5-options/`. The
+backend, the API, the rules and the database are unchanged. The defaults still give the same live demo:
+`INVOICE_DESK_ENGINE=classic`, `INVOICE_DESK_EXTRACTOR=raw`, `INVOICE_DESK_COPILOT_STACK=raw`, tracing off. No database
+migration.
+
+**Design system**
+- One token set for colour, type and spacing, light and dark, checked for contrast. IBM Plex Sans and Plex Sans Arabic for
+  text and Barlow Condensed for figures, all self-hosted. Still no UI or chart library.
+- Slow emerald and gold ambient light behind every page (calmer and slower on the review screen, never behind its panes).
+- Buttons lift, glow under the pointer, press, and primary buttons pass one sheen per hover.
+- **Pointer glow fix.** The glow that follows the pointer worked only on buttons in the app. The mock opted tiles and cards
+  in with a script that added a class; the app never did. Tiles, cards and queue rows now opt in by selector, and the
+  glow is off under reduced motion and the Settings switch. A Playwright check (`pointer_glow` in `tools/ui_check.py`)
+  moves the mouse over a tile, a card, a queue row and Upload invoices and checks the glow position and the pixels change.
+- Reduced motion: the Settings switch or the device setting stops the drift, the shimmer, the count-up, the slides and the glow.
+
+**Screens**
+- App layout with a sidebar that becomes an icon rail on review, a Ctrl+K command bar, and "G then a letter" jumps.
+- Review screen as in the mock: queue, original and decision side by side; failed checks first; click a check to ring the
+  value on the original (text, PDF pages and the XML view); a phone layout with three tabs.
+- Dashboard: stacked day bars, a tile strip, quiet loading. Run timeline. A plain message when a QR code is built wrongly.
+- Everything is in English and Arabic, and right-to-left layouts are checked.
+
+**Tests**
+- 702 tests, all passing, none needing a network or a key. `tools/ui_check.py` and `tools/a11y_check.py` pass on a fresh server.
+
+**Planned, not built**: the audit log made easy for non-technical users and the Excel reports (`docs/plans/audit-reports.md`).
+
+**To publish v5**: merge `ui-v5` into `main`, fast-forward `dev`, tag `v5.0`, then check the live demo serves the new web
+bundle and `/api/health` says `"engine":"classic"` (press Manual Deploy on Render if it does not deploy by itself).
+
+---
+
 # Release: invoice-desk v4
 
 What changed since v3 (`c99bff1`): 12 commits from the `langgraph` branch. The live demo does not change: the defaults
