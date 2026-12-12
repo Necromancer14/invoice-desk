@@ -52,8 +52,28 @@ def test_fonts_are_self_hosted_plex():
         assert (WEB / "dist" / "fonts" / name).is_file(), "rebuild web/dist"
     assert "IBM Plex Sans Arabic" in CSS and '"IBM Plex Sans"' in CSS
     assert (WEB / "public" / "fonts" / "IBM-Plex-OFL.txt").is_file()
+    # figures use Barlow Condensed (OFL), shipped with its licence
+    assert '"Barlow Condensed"' in CSS and "--font-num" in CSS
+    assert "SIL OPEN FONT LICENSE" in (WEB / "public" / "fonts" / "Barlow-OFL.txt").read_text(encoding="utf-8").upper()
     assert "http://" not in CSS and "https://" not in CSS
     assert "fonts.googleapis" not in (WEB / "index.html").read_text(encoding="utf-8")
+
+
+def test_motion_is_off_under_reduced_motion_and_the_switch():
+    assert re.search(r'@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*animation: none !important', CSS)
+    assert re.search(r':root\[data-motion="reduce"\] \*[^{]*\{[^}]*animation: none !important', CSS)
+    assert ":root.tab-hidden .amb i { animation-play-state: paused; }" in CSS
+    # the ambient keyframes and the button motion move things with transform only
+    for name in ("amb-a", "amb-b", "amb-c", "sheen"):
+        frames = re.search(r"@keyframes " + name + r" \{(.*?)\} \}", CSS).group(1)
+        props = set(re.findall(r"([\w-]+):", frames))
+        assert props <= {"transform", "opacity"}, (name, props)
+
+
+def test_light_is_the_default_theme_and_motion_choice_is_restored():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    assert '==="dark"?"dark":"light"' in html
+    assert 'getItem("id-motion")==="reduce"' in html and "dataset.motion" in html
 
 
 def test_numbers_are_tabular_everywhere():

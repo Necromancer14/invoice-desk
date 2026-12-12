@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { api, session } from "../api";
 import type { Provider, Settings as S } from "../types";
 import { Err, Head, Modal, can, useApp, useLoad } from "../common";
+import { reduceMotionChosen, setReduceMotion } from "../motion";
 
 export default function Settings({ theme, setTheme, lang, setLang }: { theme: string; setTheme: (t: string) => void; lang: string; setLang: (l: "en" | "ar") => void }) {
   const { t, role, toast, refreshCounts } = useApp();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [reduce, setReduce] = useState(reduceMotionChosen());
   const [resetting, setResetting] = useState(false);
   const { data, error, reload } = useLoad(() => api<S>("/settings"), []);
   const { data: providers } = useLoad(() => api<Provider[]>("/llm/providers"), []);
@@ -100,6 +102,10 @@ export default function Settings({ theme, setTheme, lang, setLang }: { theme: st
           <h2>{t("Appearance")}</h2>
           <div className="setting-row"><span>{t("Theme")}</span><div className="seg"><button aria-pressed={theme === "light"} onClick={() => setTheme("light")}>{t("Light")}</button><button aria-pressed={theme === "dark"} onClick={() => setTheme("dark")}>{t("Dark")}</button></div></div>
           <div className="setting-row"><span>{t("Language")}</span><div className="seg"><button aria-pressed={lang === "en"} onClick={() => setLang("en")}>English</button><button aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>العربية</button></div></div>
+          <div className="setting-row">
+            <div className="grow"><span id="rm-label">{t("Reduce motion")}</span><span className="muted small">{t("Turns off the moving light, count-ups and slides. Highlights still appear. Your device setting is always respected.")}</span></div>
+            <button className="switch" role="switch" aria-labelledby="rm-label" aria-checked={reduce} onClick={() => { setReduceMotion(!reduce); setReduce(!reduce); }} />
+          </div>
           <p className="muted small">{t("Arabic switches the layout to right-to-left and translates the whole portal. Invoice contents, rule names you type and server error messages are shown as written.")}</p>
         </div>
         {admin && <div className="panel col danger-zone">

@@ -825,5 +825,7 @@
   "Evaluate the copilot with Gemini": "تقييم المساعد باستخدام Gemini",
   "The built-in reader reads every sample for free, then Gemini investigates a sample of the invoices that land in review, paced for free-tier limits. Each investigation takes several calls. A failed investigation is counted as an error, never handed to the rule-based copilot.": "يقرأ القارئ المدمج كل العينات مجانًا، ثم يتحقق Gemini من عينة من الفواتير التي تصل إلى المراجعة، بوتيرة تناسب حدود الخطة المجانية. كل تحقق يستغرق عدة طلبات. التحقق الفاشل يُحسب خطأً ولا يُحال أبدًا إلى المساعد بالقواعد.",
   "Pick Google Gemini and add its key in Settings": "اختر Google Gemini وأضف مفتاحه في الإعدادات",
-  "Run the copilot with Gemini": "شغّل المساعد باستخدام Gemini"
+  "Run the copilot with Gemini": "شغّل المساعد باستخدام Gemini",
+  "Reduce motion": "تقليل الحركة",
+  "Turns off the moving light, count-ups and slides. Highlights still appear. Your device setting is always respected.": "يوقف الضوء المتحرك وعدّ الأرقام والانزلاق. يبقى التمييز ظاهرًا. إعداد جهازك محترم دائمًا."
 }

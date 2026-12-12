@@ -82,9 +82,17 @@ Key tokens (light / dark) are in [tokens.json](tokens.json). Every text and cont
 
 `<option>/<screen>-<device>-<mode>-<lang>.png` for `review` and `dashboard`, `desktop` and `mobile`, `light` and `dark`, `en` and `ar`; plus `review-mobile-checks-*`, `review-mobile-drawer-*`, `review-desktop-total-*`, `dashboard-desktop-cmdk-*` and `motion.webm`. Nakheel also has `dashboard-*-welcome-*`, `dashboard-*-loading-*`, `review-*-empty-*` and `settings-*`. Its `motion.webm` shows the dashboard (count-up, sparklines, pointer glow), the welcome card, then the review screen.
 
-## Fonts: a decision before building
+## Fonts
 
-Harbor and Nakheel use fonts that are on Windows only (Segoe UI Variable, Bahnschrift), as stand-ins. To ship either, the app would bundle an open-licence equivalent (for example Inter, or a DIN-style face for figures). Getting the font files needs internet access, which I will ask for first. Ledger needs no new fonts.
+The mocks used Bahnschrift, which is on Windows only, as a stand-in for figures. The built app bundles open-licence fonts instead, all self-hosted in `web/public/fonts` with their licence files. No CDN is used.
+
+| Font | Used for | Licence | Files | Source |
+|---|---|---|---|---|
+| Barlow Condensed 500, 600, 700 (Latin) | figures: amounts, counts, totals | SIL Open Font License 1.1 (`Barlow-OFL.txt`) | `barlow-condensed-latin-*-normal.woff2` | Google Fonts |
+| IBM Plex Sans Arabic 400 to 700 | Arabic text | SIL Open Font License 1.1 (`IBM-Plex-OFL.txt`) | `ibm-plex-sans-arabic-arabic-*-normal.woff2` (already in the app) | IBM Plex |
+| IBM Plex Sans, variable weight | Latin text | SIL Open Font License 1.1 (`IBM-Plex-OFL.txt`) | `ibm-plex-sans-latin-wght-normal.woff2` (already in the app) | IBM Plex |
+
+Nakheel never used the Segoe UI stand-in, so no separate UI face (such as Inter) was added.
 
 ## Rebuilding
 

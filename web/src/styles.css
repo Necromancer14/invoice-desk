@@ -6,55 +6,73 @@
 @font-face { font-family: "IBM Plex Sans Arabic"; src: url("/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 @font-face { font-family: "IBM Plex Sans Arabic"; src: url("/fonts/ibm-plex-sans-arabic-arabic-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 
+/* Barlow Condensed for figures, self-hosted, SIL Open Font License (web/public/fonts/Barlow-OFL.txt). Latin only:
+   the figures are Latin digits in both languages. */
+@font-face { font-family: "Barlow Condensed"; src: url("/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
 /* ---------------------------------------------------------------------------------------------------------------
-   Design tokens. Every colour, size, radius and shadow in the portal comes from here (docs/plans/ui-overhaul.md).
+   Design tokens: v5 Nakheel, as approved (docs/ui/v5-options/tokens.json; contrast in docs/ui/v5-options/contrast.md).
+   Every colour, size, radius and shadow in the portal comes from here.
    Status colours are defined once: ok = approved, warn = needs review, bad = rejected or failed,
-   risk = high risk (solid, so it never looks like a plain rejection), info = queued, processing, informational.
+   risk = high risk (deep coral, the one strong colour), info = queued, processing, informational.
+   Emerald (brand) is for action and selection only; gold (hl) only for the highlight on the invoice.
    --------------------------------------------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
-  --bg: #f3f5f4; --surface: #ffffff; --surface-2: #f7f9f8; --surface-3: #eef2f0;
-  --line: #e1e6e3; --line-strong: #c8d0cc;
-  --ink: #14201a; --ink-2: #3c4a43; --muted: #5b6a63;
-  --brand: #006c35; --brand-hover: #005a2c; --on-brand: #ffffff; --brand-soft: #e3f1e9; --brand-ink: #00552a;
-  --ok: #0b6b3a; --ok-bg: #e6f3ec; --ok-solid: #0b6b3a; --on-ok: #ffffff;
-  --ok-human: #8fd0ad; --on-ok-human: #0b2a1a;
-  --warn: #8a5300; --warn-bg: #fdf1dc; --warn-solid: #d18a12; --on-warn: #1f1300;
-  --bad: #b42318; --bad-bg: #fdecea; --bad-solid: #b42318; --on-bad: #ffffff;
-  --risk: #8f1d14; --on-risk: #ffffff;
-  --info: #1f4f8f; --info-bg: #e8f0fb;
-  --data: #5b7f6c;
-  --focus: #1f6feb;
-  --paper: #ffffff; --paper-ink: #1b2620; --paper-muted: #56645d; --paper-line: #dfe5e2; --paper-2: #f4f6f5; --paper-focus: #1f6feb;
-  --scrim: rgb(14 20 18 / .45);
+  --bg: #F2F3EF; --bg-from: #E6F0EA; --bg-to: #F4EEE2; --surface: #FFFFFF; --surface-2: #F7F7F3; --surface-3: #EEEFEA; --raised: #FFFFFF;
+  --pane-q: #FBFBF8; --pane-doc: #ECEDE7; --decide-tint: #F3F8F5; --brand-line: #CFE3D8;
+  --line: #E6E6DF; --line-strong: #7A776E;
+  --ink: #121412; --ink-2: #40443F; --muted: #61655E;
+  --brand: #065F46; --brand-hover: #044A37; --on-brand: #FFFFFF; --brand-soft: #E4F1EB; --brand-ink: #05503B;
+  --ok: #0A6A42; --ok-bg: #E8F2EC; --ok-solid: #0D7A4D; --on-ok: #FFFFFF;
+  --ok-human: #8FD0AD; --on-ok-human: #0B2A1A;
+  --warn: #7A5410; --warn-bg: #F6EFE1; --warn-solid: #B5822A; --on-warn: #1C1000;
+  --bad: #93392B; --bad-bg: #F7ECE9; --bad-solid: #A9473A; --on-bad: #FFFFFF;
+  --risk: #C2412A; --on-risk: #FFFFFF; --risk-ink: #B2361F; --risk-bg: #FCEBE5;
+  --info: #1F4F8F; --info-bg: #E8F0FB;
+  --data: color-mix(in srgb, var(--ink) 45%, var(--surface));
+  --focus: #1F5FD6; --hl: #D9A93A;
+  --paper: #FFFFFF; --paper-ink: #1A1D1B; --paper-muted: #5A5F5B; --paper-line: #E2E2DC; --paper-2: #F6F6F2; --paper-focus: #1F5FD6;
+  --scrim: rgb(20 24 28 / .34); --btn-glow: #FFFFFF; --sheen: rgb(255 255 255 / .22);
+  /* the moving light: its colours and its brightest opacity (contrast is checked at that point) */
+  --amb-e: #0F8A62; --amb-g: #D9A93A; --amb-alpha: .08; --glow-alpha: .10;
+  --float: 0 0 0 1px rgb(17 20 18 / .05), 0 1px 2px rgb(17 20 18 / .04), 0 18px 44px -22px rgb(17 20 18 / .22);
+  --paper-sh: 0 0 0 1px rgb(17 20 18 / .05), 0 14px 36px -18px rgb(17 20 18 / .25);
+  --ease: cubic-bezier(.2, .9, .25, 1.08); --dur: 260ms;
 
   --font: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "Barlow Condensed", "IBM Plex Sans", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --t-xs: 12px; --t-sm: 13px; --t-md: 14px; --t-lg: 16px; --t-xl: 20px; --t-2xl: 28px; --t-3xl: 40px;
   --lh: 1.45;
 
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
-  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-xl: 12px; --r-pill: 999px;
-  --sh-1: 0 1px 2px rgb(16 24 20 / .06); --sh-2: 0 12px 32px rgb(16 24 20 / .18), 0 2px 6px rgb(16 24 20 / .08);
-  --side-w: 232px;
+  --r-sm: 5px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-pill: 999px;
+  --sh-1: 0 1px 2px rgb(16 24 20 / .05); --sh-2: 0 28px 70px -14px rgb(16 24 32 / .32), 0 4px 14px rgb(16 24 32 / .08);
+  --side-w: 232px; --rail-w: 64px;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e1412; --surface: #151c19; --surface-2: #1b2420; --surface-3: #222d28;
-  --line: #28322e; --line-strong: #3a4641;
-  --ink: #e5ebe8; --ink-2: #c2ccc7; --muted: #93a19a;
-  --brand: #3fbf7f; --brand-hover: #56cc90; --on-brand: #06170e; --brand-soft: #173225; --brand-ink: #7fdcab;
-  --ok: #5fd398; --ok-bg: #173225; --ok-solid: #4cc48a; --on-ok: #06170e;
-  --ok-human: #2f7a55; --on-ok-human: #e9fff2;
-  --warn: #f2b75b; --warn-bg: #33270f; --warn-solid: #d59a3a; --on-warn: #1a1000;
-  --bad: #ff8f86; --bad-bg: #3a1715; --bad-solid: #f0776c; --on-bad: #1e0605;
-  --risk: #ff6b5e; --on-risk: #1e0605;
-  --info: #93bdf2; --info-bg: #172539;
-  --data: #7fa48f;
-  --focus: #79b0ff;
-  --paper: #fbfcfb; --paper-ink: #1b2620; --paper-muted: #56645d; --paper-line: #dfe5e2; --paper-2: #f2f4f3; --paper-focus: #1f6feb;
-  --scrim: rgb(0 0 0 / .6);
-  --sh-1: none; --sh-2: 0 16px 40px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .3);
+  --bg: #06100C; --bg-from: #071510; --bg-to: #0A100C; --surface: #0C1813; --surface-2: #112019; --surface-3: #15271F; --raised: #15271F;
+  --pane-q: #0A1511; --pane-doc: #08120E; --decide-tint: #0F1F18; --brand-line: #1C3D30;
+  --line: #1C2C25; --line-strong: #6A847A;
+  --ink: #F0F4F1; --ink-2: #C4CEC8; --muted: #93A39B;
+  --brand: #34D399; --brand-hover: #5EE0AD; --on-brand: #03140D; --brand-soft: #123527; --brand-ink: #86EFC1;
+  --ok: #6FD3A1; --ok-bg: #10261C; --ok-solid: #2FBF7A; --on-ok: #03140B;
+  --ok-human: #2F7A55; --on-ok-human: #E9FFF2;
+  --warn: #E2BC7A; --warn-bg: #2A2214; --warn-solid: #C9A061; --on-warn: #1A1000;
+  --bad: #E89A8C; --bad-bg: #2E1714; --bad-solid: #D9806F; --on-bad: #1E0605;
+  --risk: #F2775A; --on-risk: #1E0805; --risk-ink: #FF8F72; --risk-bg: #3A1810;
+  --info: #93BDF2; --info-bg: #172539;
+  --focus: #7FB0FF; --hl: #E9B949;
+  --paper: #FBFAF7; --paper-ink: #1A1D1B; --paper-muted: #5A5F5B; --paper-line: #E2E2DC; --paper-2: #F2F1EC; --paper-focus: #1F5FD6;
+  --scrim: rgb(0 0 0 / .5); --btn-glow: #FFFFFF; --sheen: rgb(255 255 255 / .22);
+  --amb-e: #34D399; --amb-g: #E9B949; --amb-alpha: .08; --glow-alpha: .12;
+  --float: 0 0 0 1px rgb(255 255 255 / .06), 0 26px 64px -26px rgb(0 0 0 / .85);
+  --paper-sh: 0 20px 50px -20px rgb(0 0 0 / .8);
+  --sh-1: 0 0 0 1px rgb(255 255 255 / .02); --sh-2: 0 34px 90px -10px rgb(0 0 0 / .8), 0 0 0 1px rgb(255 255 255 / .06);
 }
 /* Arabic script needs more room between lines than Latin */
 :root[lang="ar"] { --lh: 1.65; }
@@ -544,4 +562,87 @@ td.td-actions .btn + .btn { margin-inline-start: var(--s1); }
   .rq-back { display: inline-flex; }
   .rq-keys { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); } }
+
+/* =================================================================================================================
+   v5 Nakheel: ground, light, surfaces, figures and motion. Only transform and opacity animate. Text and documents
+   always sit on opaque surfaces wherever the light could make them fail contrast; where text sits on the page itself
+   (page titles, the sidebar) its colours are checked at the light's brightest point (docs/ui/v5-options/contrast.md).
+   ================================================================================================================= */
+body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var(--bg-to) 100%) fixed; }
+.shell, .login { position: relative; z-index: 1; }
+
+/* the slow light: a fixed layer behind every page; on the review screen fainter and slower */
+.amb { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.amb i { position: absolute; border-radius: 50%; opacity: var(--amb-alpha); will-change: transform; animation: amb-a 38s ease-in-out infinite alternate; }
+.amb .e1 { width: 62vmax; height: 62vmax; left: -18vmax; top: -30vmax; background: radial-gradient(closest-side, var(--amb-e), transparent); }
+.amb .g1 { width: 48vmax; height: 48vmax; right: -14vmax; top: 10vmax; background: radial-gradient(closest-side, var(--amb-g), transparent); animation-name: amb-b; animation-duration: 46s; }
+.amb .e2 { width: 40vmax; height: 40vmax; left: 30%; bottom: -26vmax; background: radial-gradient(closest-side, var(--amb-e), transparent); animation-name: amb-c; animation-duration: 54s; }
+.amb.calm i { opacity: calc(var(--amb-alpha) * .6); animation-duration: 64s; }
+.amb.calm .g1 { animation-duration: 76s; } .amb.calm .e2 { animation-duration: 88s; }
+@keyframes amb-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(14vmax, 8vmax) scale(1.08); } }
+@keyframes amb-b { from { transform: translate(0, 0) scale(1.05); } to { transform: translate(-12vmax, 10vmax) scale(.95); } }
+@keyframes amb-c { from { transform: translate(0, 0); } to { transform: translate(-10vmax, -8vmax); } }
+:root.tab-hidden .amb i { animation-play-state: paused; }
+
+/* chrome on the page; panels float */
+.side { background: transparent; border-inline-end: 0; }
+.panel { border-color: transparent; box-shadow: var(--float); border-radius: var(--r-lg); }
+:root[data-theme="dark"] .panel { border-color: var(--line); }
+.modal { box-shadow: var(--sh-2); }
+.page-head h1 { font-size: 24px; letter-spacing: -.01em; }
+.nav button[aria-current="page"]::before { inset-inline-start: -12px; }
+.nav .count { background: var(--ink-2); color: var(--surface); }
+
+/* figures: condensed, tabular */
+.fig, .tile-value, .headline b, .kpi b, .run-total b, .fact b, .rq-amt, .wl-amt, .nk-amt .n {
+  font-family: var(--font-num); font-variant-numeric: tabular-nums lining-nums; font-weight: 600; letter-spacing: -.01em;
+}
+.tile-value { font-size: 34px; }
+.headline b { font-size: 72px; color: var(--ink); }
+
+/* ---------- buttons: a soft lift and the pointer glow on hover, a quick press, one sheen on primary buttons ---------- */
+.btn { position: relative; isolation: isolate; overflow: hidden; transition: transform 160ms var(--ease); }
+.btn:hover:not(:disabled) { transform: translateY(-1.5px); }
+.btn:active:not(:disabled) { transform: scale(.98); transition-duration: 80ms; }
+.btn::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
+}
+.btn:hover:not(:disabled)::before { opacity: var(--glow-alpha); }
+.btn.primary::before { background: radial-gradient(closest-side, var(--btn-glow), transparent); }
+.btn.primary::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; z-index: -1; pointer-events: none;
+  background: linear-gradient(100deg, transparent, var(--sheen), transparent); transform: translateX(-120%); opacity: 0;
+}
+.btn.primary:hover:not(:disabled)::after { animation: sheen 900ms ease-out 1 both; }
+@keyframes sheen { 0% { opacity: 1; transform: translateX(-120%); } 100% { opacity: 1; transform: translateX(260%); } }
+/* the focus ring sits outside the button, so overflow never clips it */
+.btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* the same glow on figure tiles and cards that opt in */
+.glow { position: relative; isolation: isolate; overflow: hidden; }
+.glow::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
+}
+.glow:hover::before { opacity: var(--glow-alpha); }
+.glow.soft:hover::before { opacity: calc(var(--glow-alpha) * .6); }
+
+/* settings switch */
+.switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface-2); padding: 0; cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink-2); transition: transform 200ms var(--ease); }
+.switch[aria-checked="true"] { background: var(--brand); border-color: var(--brand); }
+.switch[aria-checked="true"]::after { background: var(--on-brand); transform: translateX(18px); }
+:root[dir="rtl"] .switch::after { left: auto; right: 3px; }
+:root[dir="rtl"] .switch[aria-checked="true"]::after { transform: translateX(-18px); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.setting-row .grow > span { display: block; }
+
+/* reduced motion: the device setting or the Settings switch. Nothing drifts, shimmers, counts, slides or lifts */
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }
+:root[data-motion="reduce"] .btn:hover, :root[data-motion="reduce"] .btn:active { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  .btn:hover, .btn:active { transform: none !important; }
+  .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); }
+}

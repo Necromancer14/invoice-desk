@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, demoLogin, passwordLogin, session, setUnauthorizedHandler } from "./api";
 import { AppCtx, Err, makeT, setFormatLang, tk } from "./common";
+import { Ambient, useMotionSetup } from "./motion";
 import type { Role, Stats } from "./types";
 import type { Lang } from "./i18n";
 import Dashboard from "./views/Dashboard";
@@ -128,7 +129,7 @@ function Login({ onIn, t, lang, setLang, demo }: { onIn: (r: Role, name: string)
 export default function App() {
   const [role, setRole] = useState<Role | null>(null);
   const [name, setName] = useState("");
-  const [theme, setThemeState] = useState(document.documentElement.dataset.theme || "light");
+  const [theme, setThemeState] = useState(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   const [lang, setLangState] = useState<Lang>((document.documentElement.lang as Lang) || "en");
   const [route, setRoute] = useState(parseHash());
   const [open, setOpen] = useState(false);
@@ -143,6 +144,7 @@ export default function App() {
   };
   const logout = useCallback(() => { session.token = null; setRole(null); }, []);
   useEffect(() => { setUnauthorizedHandler(logout); }, [logout]);
+  useMotionSetup();
   const [wakeAttempt, setWakeAttempt] = useState(0);
   const { health, state: wake, waited } = useHealth(wakeAttempt);
   useEffect(() => {
@@ -175,9 +177,9 @@ export default function App() {
   const t = useMemo(() => { setFormatLang(lang); return makeT(lang); }, [lang]);
   const ctx = useMemo(() => ({ t, lang, role: role ?? "viewer", name, toast: (msg: string, kind: "ok" | "err" = "ok") => setToastMsg({ msg, kind }), refreshCounts, setQueueCount, go }), [t, lang, role, name, refreshCounts, setQueueCount, go]);
 
-  if (!health) return wake === "checking" ? null : <Waking t={t} lang={lang} setLang={setLang} failed={wake === "failed"} waited={waited} retry={() => setWakeAttempt((a) => a + 1)} />;
+  if (!health) return wake === "checking" ? null : <><Ambient /><Waking t={t} lang={lang} setLang={setLang} failed={wake === "failed"} waited={waited} retry={() => setWakeAttempt((a) => a + 1)} /></>;
   if (!checked) return null;
-  if (!role) return <Login t={t} lang={lang} setLang={setLang} demo={health.demo} onIn={(r, n) => { setRole(r); setName(n); }} />;
+  if (!role) return <><Ambient /><Login t={t} lang={lang} setLang={setLang} demo={health.demo} onIn={(r, n) => { setRole(r); setName(n); }} /></>;
 
   const view = (() => {
     switch (route.tab) {
@@ -195,6 +197,7 @@ export default function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
+      <Ambient calm={route.tab === "review"} />
       <div className="topbar"><button aria-label={t("Open menu")} onClick={() => setOpen(true)}>☰</button>invoice-desk</div>
       <div className="shell">
         <aside className={`side ${open ? "open" : ""}`} aria-label={t("Main")}>
