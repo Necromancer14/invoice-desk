@@ -116,3 +116,7 @@ Fields tab and the run detail.
 `tools/ui_check.py` and `tools/a11y_check.py` updated for the new layout; all checks run (pytest, type check, i18n,
 build, ui_check, a11y_check); after screenshots desktop and mobile, English and Arabic, light and dark in
 `docs/ui/v5-after/`, plus a short motion clip; report.
+
+Done. Two things found while comparing the shots with the mock were fixed first: the phone review now opens on
+the Document tab, and the summary line under the total wraps instead of widening the Arabic phone page. Screenshots
+come from `tools/v5_after_shots.py` (40 PNGs); `tools/v5_motion_clip.py` also records `motion-review.webm`.

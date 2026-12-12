@@ -5,7 +5,9 @@
 Signs in as admin, loads three samples, records the dashboard standing still for a few seconds (only the ambient light
 moves), then a hover on the "Upload invoices" button and on the sidebar's "Upload invoices". Frames taken during the
 recording are compared; it exits non-zero if the light or the hover leaves the picture unchanged.
-Writes docs/ui/v5-after/motion-dashboard-hover.webm.
+Writes docs/ui/v5-after/motion-dashboard-hover.webm. Then records the review screen (panes settling, Show on
+invoice drawing its ring, an approved invoice leaving the queue) to docs/ui/v5-after/motion-review.webm.
+Both recordings reset the demo data.
 """
 import io
 import shutil
@@ -84,9 +86,58 @@ def main() -> int:
         dest = OUT / "motion-dashboard-hover.webm"
         shutil.move(video, dest)
         print(f"saved {dest.relative_to(OUT.parents[2])}")
+    problems += review_clip()
     for p in problems:
         print("FAIL", p)
     return 1 if problems else 0
+
+
+def review_clip() -> list[str]:
+    """The review screen: the panes settle in, Show on invoice draws its ring on the PDF page, and an approved
+    invoice leaves the queue with a check mark. Writes docs/ui/v5-after/motion-review.webm."""
+    problems = []
+    with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
+        browser = pw.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="no-preference",
+                                  record_video_dir=tmp, record_video_size={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        page.goto(BASE)
+        page.evaluate("localStorage.setItem('id-theme', 'light'); localStorage.setItem('id-lang', 'en'); localStorage.removeItem('id-motion')")
+        page.goto(BASE)
+        page.locator(".roles button").first.click()
+        page.wait_for_selector(".nav")
+        page.evaluate("""async () => { const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('id-token') };
+            await fetch('/api/admin/reset', { method: 'POST', headers: h, body: '{}' });
+            await fetch('/api/samples/submit', { method: 'POST', headers: h, body: JSON.stringify({ files: ['inv-090.pdf', 'inv-017.pdf', 'inv-089.txt'] }) }); }""")
+        page.wait_for_timeout(3000)
+        page.evaluate("location.hash = '#/review'; location.reload()")
+        page.wait_for_selector(".rv-decide")
+        before = page.locator(".rv-qi").count()
+        page.wait_for_timeout(1500)
+        show = page.locator(".rv-verdict .rv-show .btn")
+        if show.count():
+            show.hover()
+            page.wait_for_timeout(300)
+            show.click()
+            page.wait_for_timeout(1800)
+            if page.locator(".rv-doc .hl").count() == 0:
+                problems.append("review: Show on invoice drew no ring")
+        page.locator(".rv-decide .btn.approve").hover()
+        page.wait_for_timeout(500)
+        page.keyboard.press("a")
+        page.wait_for_timeout(1800)
+        after = page.locator(".rv-qi").count()
+        print(f"review: {before} waiting before approving, {after} after")
+        if after != before - 1:
+            problems.append(f"review: the approved invoice did not leave the queue ({before} then {after})")
+        page.wait_for_timeout(1000)
+        video = page.video.path()
+        ctx.close()
+        browser.close()
+        dest = OUT / "motion-review.webm"
+        shutil.move(video, dest)
+        print(f"saved {dest.relative_to(OUT.parents[2])}")
+    return problems
 
 
 if __name__ == "__main__":
