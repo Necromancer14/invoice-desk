@@ -324,6 +324,16 @@ class Desk:
             raise DeskError("version not found", 404)
         return loads(row["snapshot"], [])
 
+    def rules_of(self, version: int | None) -> dict[str, dict]:
+        """The rules by key as they were at a version; the current rules when the version is unknown."""
+        rules = None
+        if version:
+            try:
+                rules = self.version_rules(version)
+            except DeskError:
+                rules = None
+        return {x["key"]: x for x in (rules if rules is not None else self.rules())}
+
     def _dup_checker(self, run_id: int | None):
         """Only runs from the same source count: an evaluation never makes an upload a duplicate, nor the other way.
         Evaluation history rows (the earlier invoice a duplicate sample copies) count for evaluation runs."""
@@ -736,6 +746,12 @@ class Desk:
         if not r:
             raise DeskError("run not found", 404)
         out = self._run_view(r, True)
+        # each result names its rule type, from the rules version the run was checked with, so the portal can word
+        # the verdict and point at the field; a check whose rule is gone keeps type None
+        rules = self.rules_of(r["rules_version"])
+        for res in out["results"]:
+            rule = rules.get(res.get("key"))
+            res["type"] = rule["type"] if rule else None
         fields = out.get("fields") or {}
         book = self.vendor_book()
         if book and (fields.get("seller_name") or fields.get("seller_vat")):
@@ -979,16 +995,23 @@ class Desk:
 
     def review_queue(self) -> list[dict]:
         """Every run waiting for a person, oldest first, without blobs or traces: enough to draw a list."""
-        rows = self.db.all("SELECT id,filename,created_at,fields,final_fields,results FROM runs "
+        rows = self.db.all("SELECT id,filename,created_at,fields,final_fields,results,rules_version FROM runs "
                            "WHERE status='needs_review' AND source='upload' ORDER BY id")
-        out = []
+        out, versions = [], {}
         for r in rows:
             f = self._current_fields(r) or {}
             results = loads(r["results"], [])
+            if r["rules_version"] not in versions:
+                versions[r["rules_version"]] = self.rules_of(r["rules_version"])
+            rules = versions[r["rules_version"]]
+            # high value: an upper amount limit in the rules was crossed (not a fixed figure here, and not a minimum)
+            high_value = any(x["status"] == "fail" and (rules.get(x["key"]) or {}).get("type") == "amount_limit"
+                             and " exceeds " in (x.get("detail") or "") for x in results)
             out.append(dict(id=r["id"], filename=r["filename"], created_at=r["created_at"], seller=f.get("seller_name"),
                             invoice_number=f.get("invoice_number"), total=f.get("total"), currency=f.get("currency"),
                             failed_checks=sum(1 for x in results if x["status"] == "fail" and x["severity"] == "review"),
-                            high_risk=any(x["status"] == "fail" and x.get("risk") == "high" for x in results)))
+                            high_risk=any(x["status"] == "fail" and x.get("risk") == "high" for x in results),
+                            high_value=high_value))
         return out
 
     # ----------------------------------------------------------------- review

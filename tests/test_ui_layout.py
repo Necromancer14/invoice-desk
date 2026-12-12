@@ -65,6 +65,49 @@ def test_review_route_uses_the_icon_rail_and_calm_light():
     assert ".shell.rail { padding-inline-start: var(--rail-w); }" in CSS
 
 
+VERDICT = (WEB / "verdict.ts").read_text(encoding="utf-8")
+PANEL = (WEB / "views" / "ReviewPanel.tsx").read_text(encoding="utf-8")
+REVIEW = (WEB / "views" / "Review.tsx").read_text(encoding="utf-8")
+
+
+def test_verdict_ranks_high_risk_then_reject_then_review():
+    assert 'r.risk === "high" ? 0 : r.severity === "reject" ? 1 : 2' in VERDICT
+    assert "failedFirst(results)[0]" in VERDICT
+
+
+def test_verdict_has_sentences_only_for_rule_types_and_falls_back_to_the_check():
+    cases = re.findall(r'case "(\w+)":', VERDICT)
+    from invoice_desk.rules import RULE_TYPES
+    assert cases and set(cases) <= set(RULE_TYPES), set(cases) - set(RULE_TYPES)
+    # a changed IBAN and an invalid one are told apart by the check's own detail, and a QR built wrongly keeps its words
+    assert 'd.includes("vendor master has")' in VERDICT and 'd.includes(" vs printed ")' in VERDICT
+    assert "default: return null;" in VERDICT and "reason(top.detail" in VERDICT
+
+
+def test_reject_asks_for_a_note_before_it_sends_and_approve_saves_at_once():
+    assert re.search(r'if \(decision === "reject" && !note\.trim\(\)\) \{[^}]*openNote\(\); return; \}', PANEL)
+    # no undo and nothing held in the browser: the decision goes straight to the server
+    assert "/review`, { method: \"POST\"" in PANEL
+    assert "setTimeout" not in PANEL and "undo" not in PANEL.lower()
+
+
+def test_review_tabs_are_a_real_tablist_and_edits_survive_switching_tabs():
+    for needle in ('role="tablist"', 'role="tab"', 'role="tabpanel"', "aria-selected", "aria-labelledby={`rv-tab-${tab}`}"):
+        assert needle in PANEL, needle
+    # the field edits live in the panel, above the tabs, so they go with Approve or Reject from any tab
+    assert "const [vals, setVals]" in PANEL and "edits[x.key] = vals[x.key]" in PANEL
+
+
+def test_queue_filters_use_the_rules_not_a_fixed_amount():
+    assert "i.high_value" in REVIEW and "50,000" not in REVIEW and "50000" not in REVIEW
+
+
+def test_review_light_sits_on_the_ground_not_behind_the_panes():
+    assert ".amb.calm .e1 { inset-inline-start:" in CSS and "@keyframes amb-v" in CSS
+    assert "opacity: calc(var(--amb-alpha) * .6)" in CSS
+    assert re.search(r"\.rv > \* \{[^}]*position: relative; z-index: 1;", CSS)
+
+
 def test_mobile_has_a_top_bar_a_bottom_bar_and_a_sheet_between_them():
     mobile = CSS.split("@media (max-width: 800px)", 1)[1]
     assert ".m-nav { display: grid; grid-template-columns: repeat(5, 1fr)" in mobile

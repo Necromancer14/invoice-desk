@@ -56,8 +56,8 @@ def keyboard(page: Page) -> None:
     if back != "Add rule":
         problems.append("keyboard: focus not returned after closing the modal")
     page.evaluate("location.hash = '#/review'")
-    page.wait_for_selector(".rq-item")
-    roles = page.evaluate("[...document.querySelectorAll('.rq-items [role]')].map(e => e.getAttribute('role'))")
+    page.wait_for_selector(".rv-qi")
+    roles = page.evaluate("[...document.querySelectorAll('.rv-ql [role]')].map(e => e.getAttribute('role'))")
     ok = "option" not in roles
     print(("ok   " if ok else "FAIL ") + "review list does not claim listbox keyboard behaviour it lacks")
     if not ok:
@@ -118,6 +118,12 @@ with sync_playwright() as pw:
             page.keyboard.press("Escape")
             # the review copilot with a suggestion, its findings and its steps opened
             page.evaluate("location.hash = '#/review'")
+            # each tab of the review panel, then the copilot with a suggestion
+            for tab in ("fields", "timeline"):
+                page.locator(f"#rv-tab-{tab}").click()
+                page.wait_for_timeout(300)
+                axe(page, f"review {tab} tab {lang}/{theme}")
+            page.locator("#rv-tab-copilot").click()
             page.locator(".copilot .btn").first.click()
             page.wait_for_selector(".cp-rec")
             page.locator(".cp-steps summary").click()

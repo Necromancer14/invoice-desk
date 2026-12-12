@@ -1,27 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../api";
+import { api, fileBlobUrl } from "../api";
 import type { QueueItem, RunDetail } from "../types";
-import { Empty, Err, Head, ago, money, useApp, useLoad } from "../common";
-import { CheckList, Document, Evidence, ReviewForm, RunHeader } from "./RunDetail";
-import Copilot from "./Copilot";
+import { Err, ago, money, tk, useApp, useLoad } from "../common";
+import { Icon } from "../icons";
+import { typing } from "../CommandBar";
+import { Document } from "./RunDetail";
+import ReviewPanel from "./ReviewPanel";
 
-const typing = (e: KeyboardEvent) => {
-  const el = e.target as HTMLElement;
-  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
-};
+type Filter = "all" | "risk" | "big";
 
-const Arrow = ({ d }: { d: string }) => (
-  <svg className="flip-rtl" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
-);
-const PREV = "M10 3L5 8l5 5";
-const NEXT = "M6 3l5 5-5 5";
+/** What kind of file the original is, for the tray's header. */
+const KIND: Record<string, string> = { "text/plain": tk("Text"), "application/pdf": tk("PDF"), "application/xml": tk("XML") };
+const IMAGE = tk("Image"), FILE = tk("File");
 
-/** Review queue: the waiting invoices on the left, the selected one on the right. The URL is #/review/<id>. */
+/** Review: three panes on the page background. The queue, the original, and the decision with its tabs.
+ *  The page itself does not scroll; each pane does. The URL is #/review/<id>. */
 export default function Review({ openId }: { openId?: number }) {
   const { t, go, setQueueCount } = useApp();
   const queue = useLoad(() => api<QueueItem[]>("/review/queue"), []);
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   useEffect(() => { if (queue.data) setItems(queue.data); }, [queue.data]);
   useEffect(() => { if (items) setQueueCount(items.length); }, [items, setQueueCount]);
   // New uploads land in the queue while someone is reviewing, so refresh it now and then.
@@ -29,9 +28,10 @@ export default function Review({ openId }: { openId?: number }) {
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!items || !s) return items ?? [];
-    return items.filter((i) => [i.seller, i.invoice_number, i.filename, String(i.id)].some((v) => v?.toLowerCase().includes(s)));
-  }, [items, q]);
+    return (items ?? []).filter((i) => (filter === "risk" ? i.high_risk : filter === "big" ? i.high_value : true)
+      && (!s || [i.seller, i.invoice_number, i.filename, String(i.id)].some((v) => v?.toLowerCase().includes(s))));
+  }, [items, q, filter]);
+  const count = (f: Filter) => (items ?? []).filter((i) => (f === "risk" ? i.high_risk : f === "big" ? i.high_value : true)).length;
 
   // The URL is the source of truth, but the hashchange event arrives a moment after we set it,
   // so the choice is mirrored in state to avoid a render that briefly falls back to the first item.
@@ -75,77 +75,96 @@ export default function Review({ openId }: { openId?: number }) {
     queue.reload();
   }
 
+  async function openOriginal() {
+    if (!current) return;
+    try { window.open(await fileBlobUrl(`/runs/${current.id}/file`), "_blank", "noopener"); } catch { /* the tray already says it could not load */ }
+  }
+
   const loading = queue.loading && !items;
   const empty = !loading && items !== null && items.length === 0;
   const current = run && run.id === selected ? run : null;
+  const FILTERS: [Filter, string][] = [["all", t("All")], ["risk", t("High risk")], ["big", t("High value")]];
+
+  if (empty) {
+    return (
+      <div className="rv-emptywrap">
+        <Err msg={queue.error} />
+        <section className="panel rv-empty">
+          <span className="mark" aria-hidden="true"><Icon name="check" size={22} /></span>
+          <h1>{t("The queue is clear")}</h1>
+          <p className="muted">{t("Nothing is waiting for a person right now.")}</p>
+          <div className="row wrap" style={{ justifyContent: "center" }}>
+            <button className="btn" onClick={() => go("dashboard")}><Icon name="dashboard" size={16} />{t("Open the dashboard")}</button>
+            <button className="btn ghost" onClick={() => go("intake")}>{t("Upload more invoices")}</button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <>
-      <Head title={t("Review queue")} sub={t("Invoices the rules could not settle on their own. Check the original, fix anything the reader got wrong, then decide.")} />
-      <Err msg={queue.error} />
-      {sel != null && items && !inQueue && (
-        <div className="notice warn" style={{ marginBottom: 14 }}>
-          {t("Invoice #{id} is no longer waiting for review.", { id: sel })}{" "}
-          <button className="btn small" onClick={() => go("runs", String(sel))}>{t("Open it in Runs")}</button>
+    <h1 className="sr-only">{t("Review queue")}</h1>
+    <div className="rv">
+      <section className="rv-q" aria-label={t("Invoices waiting for review")}>
+        <div className="rv-qhead">
+          <div className="rv-qtitle"><b>{t("Waiting")}</b><span className="num muted">{items?.length ?? ""}</span></div>
+          <label className="rv-search"><Icon name="search" size={15} />
+            <input type="search" placeholder={t("Search the queue")} aria-label={t("Search the queue")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <div className="chips" role="group" aria-label={t("Show")}>
+            {FILTERS.map(([k, label]) => (
+              <button key={k} className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} <span className="num">{count(k)}</span></button>
+            ))}
+          </div>
         </div>
-      )}
-      {empty && (
-        <div className="panel"><Empty title={t("The queue is clear")} hint={t("Nothing is waiting for a person right now.")}>
-          <p style={{ marginTop: 12 }}><button className="btn" onClick={() => go("intake")}>{t("Upload more invoices")}</button></p></Empty></div>
-      )}
-      {items && items.length > 0 && (
-        <div className={`rq ${sel != null ? "show-detail" : ""}`}>
-          <section className="panel rq-list" aria-label={t("Invoices waiting for review")}>
-            <div className="rq-head">
-              <span className="rq-count">{t("{n} waiting", { n: items.length })}</span>
-              <input type="search" placeholder={t("Search the queue")} aria-label={t("Search the queue")} value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            {/* A plain list of buttons: Tab moves through it, j and k step through the queue. aria-current marks the open one. */}
-            <ul className="rq-items" aria-label={t("Invoices waiting for review")}>
-              {shown.map((i) => (
-                <li key={i.id}><button aria-current={i.id === selected ? "true" : undefined} className={`rq-item${i.high_risk ? " risky" : ""}`} onClick={() => select(i.id)}>
-                  <span className="rq-top">
-                    <b className="cell-text" dir="auto">{i.seller || i.filename}</b>
-                    {i.high_risk && <span className="pill risk-pill">{t("High risk")}</span>}
-                    <span className="rq-amt num"><bdi dir="ltr">{money(i.total, i.currency)}</bdi></span>
-                  </span>
-                  <span className="rq-sub">
-                    <bdi dir="ltr" className="rq-no">{i.invoice_number || `#${i.id}`}</bdi>
-                    <span className="rq-fails">{t("{n} checks failed", { n: i.failed_checks })}</span>
-                    <span className="rq-age">{ago(i.created_at)}</span>
-                  </span>
-                </button></li>
-              ))}
-              {shown.length === 0 && <li className="muted small rq-none">{t("Nothing matches the search.")}</li>}
-            </ul>
-          </section>
+        <Err msg={queue.error} />
+        {/* A plain list of buttons: Tab moves through it, j and k step through the queue. aria-current marks the open one. */}
+        <ul className="rv-ql" aria-label={t("Invoices waiting for review")}>
+          {shown.map((i) => (
+            <li key={i.id}><button className="rv-qi" aria-current={i.id === selected ? "true" : undefined} onClick={() => select(i.id)}>
+              <span className="r1">
+                <span className="nm" dir="auto">{i.seller || i.filename}</span>
+                <bdi dir="ltr" className="amt"><span className="num">{money(i.total)}</span>{i.currency && <small> {i.currency}</small>}</bdi>
+              </span>
+              <span className="r2">
+                {i.high_risk && <><span className="rv-risk"><span className="dot" aria-hidden="true" />{t("High risk")}</span><span aria-hidden="true">·</span></>}
+                <bdi dir="ltr" className="no">{i.invoice_number || `#${i.id}`}</bdi><span aria-hidden="true">·</span>
+                <span>{t("{n} failed", { n: i.failed_checks })}</span>
+                <span className="grow" /><span className="age">{ago(i.created_at)}</span>
+              </span>
+            </button></li>
+          ))}
+          {items && shown.length === 0 && <li className="muted small rv-none">{t("Nothing matches the search.")}</li>}
+        </ul>
+      </section>
 
-          <section className="rq-detail col" aria-live="polite">
-            <div className="row wrap rq-nav">
-              <button className="btn small rq-back" onClick={() => select(undefined)}><Arrow d={PREV} />{t("Back to the list")}</button>
-              <button className="btn small" disabled={pos <= 0} onClick={() => step(-1)}><Arrow d={PREV} />{t("Previous")}</button>
-              <button className="btn small" disabled={pos < 0 || pos >= shown.length - 1} onClick={() => step(1)}>{t("Next")}<Arrow d={NEXT} /></button>
-              {pos >= 0 && <span className="muted small">{t("{n} of {total}", { n: pos + 1, total: shown.length })}</span>}
-            </div>
-            <Err msg={detailErr} />
-            {current && (
-              <>
-                <RunHeader run={current} />
-                <div className="split run-split">
-                  <div className="doc-pane"><Document run={current} /></div>
-                  <div className="col run-side">
-                    <section className="panel why"><h2>{t("Why this needs a person")}</h2><CheckList run={current} /></section>
-                    <Copilot run={current} onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} />
-                    <ReviewForm run={current} onDone={() => decided(current.id)}>
-                      <section className="panel"><Evidence run={current} onChange={setRun} checks={false} /></section>
-                    </ReviewForm>
-                  </div>
-                </div>
-              </>
-            )}
-          </section>
+      <section className="rv-doc" aria-label={t("Original invoice")}>
+        <div className="rv-docbar">
+          {current && <>
+            <bdi dir="ltr" className="rv-file">{current.filename}</bdi>
+            <span className="muted small">{t(KIND[current.content_type] ?? (current.content_type.startsWith("image/") ? IMAGE : FILE))}</span>
+            <span className="grow" />
+            <button className="btn ghost small" onClick={openOriginal}><Icon name="external" size={15} />{t("Open the original")}</button>
+          </>}
         </div>
-      )}
+        <div className="rv-docscroll">
+          {sel != null && items && !inQueue && (
+            <div className="notice warn">
+              {t("Invoice #{id} is no longer waiting for review.", { id: sel })}{" "}
+              <button className="btn small" onClick={() => go("runs", String(sel))}>{t("Open it in Runs")}</button>
+            </div>
+          )}
+          <Err msg={detailErr} />
+          {current && <Document run={current} />}
+        </div>
+      </section>
+
+      {current ? (
+        <ReviewPanel key={current.id} run={current} pos={pos} total={shown.length} onStep={step} onDone={() => decided(current.id)}
+          onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} />
+      ) : <aside className="rv-panel" aria-busy="true" />}
+    </div>
     </>
   );
 }

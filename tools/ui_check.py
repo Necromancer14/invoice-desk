@@ -74,14 +74,20 @@ def mixed_direction(page: Page) -> None:
     check("English name reads left-to-right in the Arabic table, aligned right", bool(english) and all(e["dir"] == "ltr" and e["align"] == "right" for e in english), str(english))
 
 
+def open_tab(page: Page, name: str) -> None:
+    """Open one of the review panel's tabs: checks, copilot, fields or timeline."""
+    page.locator(f"#rv-tab-{name}").click()
+    expect(page.locator(f"#rv-pane-{name}")).to_be_visible()
+
+
 def review_badge(page: Page) -> None:
     """The sidebar count drops as soon as an invoice is decided, even when the server is slow to report it."""
     sign_in(page)
     load_samples(page, ["inv-006.txt", "inv-012.txt", "inv-019.txt", "inv-009.txt"])
     page.evaluate("location.hash = '#/review'")
-    page.wait_for_selector("#reject-note")
+    page.wait_for_selector(".rv-decide .btn.approve")
     badge = "document.querySelector('.nav .count')?.textContent || '0'"
-    listed = page.locator(".rq-item").count()
+    listed = page.locator(".rv-qi").count()
     page.wait_for_function(f"({badge}) === '{listed}'", timeout=5000)
     check("badge matches the review list", page.evaluate(badge) == str(listed), f"badge {page.evaluate(badge)}, list {listed}")
 
@@ -99,32 +105,52 @@ def review_badge(page: Page) -> None:
 
 
 def review_layout(page: Page) -> None:
-    """Review and run detail: the document beside the fields and checks (mirrored in Arabic), failed checks first,
-    Approve and Reject on screen while the reviewer scrolls."""
+    """Review: three panes side by side in reading order (mirrored in Arabic), a page that does not scroll, the verdict
+    from the most important failed check, the decision on screen, failed checks first, filter chips, tabs that follow
+    the arrow keys, and Reject that asks for a note before it sends. Run detail: the document beside the checks."""
     sign_in(page)
     load_samples(page, ["inv-016.pdf", "inv-089.txt", "inv-084.xml", "inv-003.txt"])  # inv-084 has a changed IBAN: high risk
     for lang in ("en", "ar"):
         page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review'; location.reload()")
-        page.wait_for_selector(".why .ck")
-        box = page.evaluate("""() => { const d = document.querySelector('.rq-detail .doc-pane').getBoundingClientRect(),
-            s = document.querySelector('.rq-detail .run-side').getBoundingClientRect(); return { dl: d.left, dr: d.right, sl: s.left, sr: s.right, dt: d.top, st: s.top }; }""")
-        beside = box["dr"] <= box["sl"] + 1 if lang == "en" else box["sr"] <= box["dl"] + 1
-        check(f"review: document and fields side by side, document first in reading order ({lang})", beside and abs(box["dt"] - box["st"]) < 4, str(box))
-        check(f"review: failed checks come first ({lang})", "ck-fail" in page.locator(".why .ck").first.get_attribute("class"))
-        for where in ("top", "bottom"):
-            if where == "bottom":
-                page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
-                page.wait_for_timeout(200)
-            on_screen = page.evaluate("""() => [...document.querySelectorAll('.decide .btn')].slice(0, 2).every(b => {
-                const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })""")
-            check(f"review: Approve and Reject on screen at the {where} of the page ({lang})", on_screen)
-        check(f"review: shortcuts shown beside the decision ({lang})", page.locator(".decide .rq-keys kbd").count() == 4)
-        rows = page.evaluate("""() => [...document.querySelectorAll('.rq-item')].map(b => ({
-            top: b.querySelector('.rq-top').getBoundingClientRect().height, sub: b.querySelector('.rq-sub').getBoundingClientRect().height, end: Math.round(document.dir === 'rtl' ? b.querySelector('.rq-amt').getBoundingClientRect().left
-                : b.querySelector('.rq-amt').getBoundingClientRect().right) }))""")
+        page.wait_for_selector(".rv-ck")
+        box = page.evaluate("""() => ['.rv-q', '.rv-doc', '.rv-panel'].map(s => { const r = document.querySelector(s).getBoundingClientRect();
+            return [Math.round(r.left), Math.round(r.right), Math.round(r.top)]; })""")
+        (ql, qr_, qt), (dl, dr, dt), (pl, pr, pt) = box
+        order = qr_ <= dl + 1 and dr <= pl + 1 if lang == "en" else pr <= dl + 1 and dr <= ql + 1
+        check(f"review: queue, original and decision side by side in reading order ({lang})", order and len({qt, dt, pt}) == 1, str(box))
+        check(f"review: the page itself does not scroll ({lang})",
+              page.evaluate("document.scrollingElement.scrollHeight <= innerHeight + 1"))
+        on_screen = page.evaluate("""() => [...document.querySelectorAll('.rv-btns .btn')].slice(0, 2).every(b => {
+            const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })""")
+        check(f"review: Approve and Reject on screen ({lang})", on_screen)
+        check(f"review: the verdict is one sentence above the total ({lang})", len(page.locator(".rv-verdict").inner_text().strip()) > 20
+              and page.locator(".rv-verdict").bounding_box()["y"] < page.locator(".rv-amt").bounding_box()["y"])
+        check(f"review: failed checks come first ({lang})", "st-fail" in page.locator(".rv-ck").first.get_attribute("class"))
+        check(f"review: shortcuts shown under the decision ({lang})", page.locator(".rv-keys kbd").count() == 6)
+        rows = page.evaluate("""() => [...document.querySelectorAll('.rv-qi')].map(b => ({
+            top: b.querySelector('.r1').getBoundingClientRect().height, sub: b.querySelector('.r2').getBoundingClientRect().height, end: Math.round(document.dir === 'rtl' ? b.querySelector('.amt').getBoundingClientRect().left
+                : b.querySelector('.amt').getBoundingClientRect().right) }))""")
         check(f"queue: every invoice takes two lines, neither wraps ({lang})", bool(rows) and all(r["top"] <= 26 and r["sub"] <= 22 for r in rows), str(rows))
         check(f"queue: amounts line up at the row end ({lang})", len({r["end"] for r in rows}) == 1, str(rows))
-        check(f"queue: the high-risk invoice is marked in the list ({lang})", page.locator(".rq-item.risky .risk-pill").count() >= 1)
+        check(f"queue: the high-risk invoice is marked in the list ({lang})", page.locator(".rv-qi .rv-risk").count() >= 1)
+    # back in English: the high-risk invoice's verdict, the filter chips, the tabs and the note before Reject
+    page.evaluate("localStorage.setItem('id-lang', 'en'); location.reload()")
+    page.wait_for_selector(".rv-ck")
+    page.locator(".chips .chip").nth(1).click()
+    check("queue: High risk shows only the high-risk invoice", page.locator(".rv-qi").count() == 1 and page.locator(".rv-qi .rv-risk").count() == 1)
+    page.locator(".rv-qi").first.click()
+    expect(page.locator(".rv-verdict.risk")).to_be_visible()
+    check("review: a changed IBAN leads the verdict as high risk", "bank account" in page.locator(".rv-verdict").inner_text(), page.locator(".rv-verdict").inner_text())
+    page.locator(".chips .chip").first.click()
+    page.locator("#rv-tab-checks").focus()
+    page.keyboard.press("ArrowRight")
+    check("review: arrow keys move between the tabs", page.evaluate("document.activeElement.id") == "rv-tab-copilot"
+          and page.locator("#rv-tab-copilot").get_attribute("aria-selected") == "true")
+    reviews = []
+    page.on("request", lambda r: reviews.append(r.url) if r.url.endswith("/review") and r.method == "POST" else None)
+    page.locator(".rv-btns .rv-reject").click()
+    expect(page.locator("#reject-note")).to_be_focused()
+    check("review: Reject without a note opens the note and sends nothing", not reviews and page.locator(".rv-hint").count() == 1)
     page.evaluate("localStorage.setItem('id-lang', 'en'); location.hash = '#/runs'; location.reload()")
     page.locator("tbody tr", has=page.locator(".s-needs_review")).first.click()
     page.wait_for_selector(".modal .ck")
@@ -145,12 +171,14 @@ def reasons_in_arabic(page: Page) -> None:
     load_samples(page, ["inv-084.xml", "inv-003.txt", "inv-016.pdf", "inv-089.txt"])
     for lang in ("ar", "en"):
         page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review'; location.reload()")
-        page.wait_for_selector(".why .ck")
+        page.wait_for_selector(".rv-ck")
         texts = []
-        for i in range(page.locator(".rq-item").count()):
-            page.locator(".rq-item").nth(i).click()
+        for i in range(page.locator(".rv-qi").count()):
+            page.locator(".rv-qi").nth(i).click()
             page.wait_for_timeout(300)
-            texts += page.evaluate("() => [...document.querySelectorAll('.ck-why, .vm-why')].map(e => e.textContent)")
+            texts += page.evaluate("() => [...document.querySelectorAll('.rv-why')].map(e => e.textContent)")
+            open_tab(page, "timeline")   # the vendor match sentence sits with the vendor and PO
+            texts += page.evaluate("() => [...document.querySelectorAll('.vm-why')].map(e => e.textContent)")
         arabic = [t for t in texts if re.search("[؀-ۿ]", t)]
         if lang == "ar":
             check("reasons: every reason in the review queue is in Arabic (ar)", bool(texts) and len(arabic) == len(texts),
@@ -196,7 +224,7 @@ def dashboard_layout(page: Page) -> None:
     check("dashboard: oldest waiting list is there", page.get_by_role("heading", name="Oldest waiting").count() == 1)
     check("dashboard: waiting list opens an invoice", page.locator(".wl li").count() >= 1)
     page.locator(".wl li .btn").first.click()
-    expect(page.locator(".rq")).to_be_visible()
+    expect(page.locator(".rv")).to_be_visible()
     check("dashboard: Open goes to the review queue", page.evaluate("location.hash").startswith("#/review/"))
 
 
@@ -402,13 +430,15 @@ def vendors_and_risk(page: Page) -> None:
     check("A malformed IBAN is refused with a message", "IBAN" in page.locator(".modal .notice.err").inner_text())
     page.keyboard.press("Escape")
     page.evaluate("location.hash = '#/review'")
-    expect(page.locator(".rq-item").first).to_be_visible()
-    check("Changed IBAN is marked high risk in the queue", page.locator(".rq-item .risk-pill").count() == 1)
-    page.locator(".rq-item", has=page.locator(".risk-pill")).click()
-    expect(page.locator(".checks .high-risk")).to_be_visible()
-    check("Run detail shows the high-risk check", page.locator(".checks .high-risk .risk-pill").count() == 1)
+    expect(page.locator(".rv-qi").first).to_be_visible()
+    check("Changed IBAN is marked high risk in the queue", page.locator(".rv-qi .rv-risk").count() == 1)
+    page.locator(".rv-qi", has=page.locator(".rv-risk")).click()
+    expect(page.locator(".rv-ck.high")).to_be_visible()
+    check("Run detail shows the high-risk check", page.locator(".rv-ck.high .rv-risk").count() == 1)
+    open_tab(page, "timeline")
     check("Run detail shows the PO", page.locator(".po-line").count() == 1)
-    page.locator(".rq-item", has_not=page.locator(".risk-pill")).click()
+    page.locator(".rv-qi", has_not=page.locator(".rv-risk")).click()
+    open_tab(page, "timeline")
     link = page.get_by_role("button", name="ربط بالمورد").first
     expect(link).to_be_visible()
     link.click()
@@ -495,6 +525,7 @@ def copilot_panel(page: Page) -> None:
     if rid is None:
         return
     page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
+    open_tab(page, "copilot")
     expect(page.locator(".copilot")).to_contain_text("No suggestion yet")
     check("copilot: no Gemini button without a Gemini key", page.get_by_role("button", name="Investigate with Gemini").count() == 0)
     page.locator(".copilot").get_by_role("button", name="Investigate", exact=True).click()
@@ -515,11 +546,12 @@ def copilot_panel(page: Page) -> None:
     log = api(page, "GET", "/audit?action=agent")["body"]
     check("copilot: every step is in the audit log as agent:rules",
           sum(a["actor"] == "agent:rules" and a["action"] == "agent.step" for a in log) == n and any(a["action"] == "agent.propose" for a in log))
-    expect(page.locator(".decide").get_by_role("button", name="Approve")).to_be_visible()
+    expect(page.locator(".rv-decide").get_by_role("button", name="Approve")).to_be_visible()
     page.evaluate(f"location.hash = '#/runs/{rid}'")
     expect(page.locator(".tl li").last).to_contain_text("suggested: find out more")
 
     page.evaluate(f"localStorage.setItem('id-lang', 'ar'); location.hash = '#/review/{rid}'; location.reload()")
+    open_tab(page, "copilot")
     expect(page.locator(".cp-rec")).to_contain_text("يقترح التحقق أكثر")
     text = page.locator(".cp-findings").first.inner_text()
     check("copilot: findings in Arabic", "الآيبان" in text and "IBAN on" not in text, text[:120])
@@ -531,6 +563,7 @@ def copilot_panel(page: Page) -> None:
     page.evaluate("localStorage.removeItem('id-token')")   # back to the role screen
     sign_in(page, "viewer")
     page.evaluate(f"location.hash = '#/review/{rid}'")
+    open_tab(page, "copilot")
     expect(page.locator(".cp-rec")).to_be_visible()
     check("copilot: a viewer sees the suggestion but cannot investigate", page.locator(".copilot button.btn").count() == 0)
 
@@ -548,6 +581,7 @@ def copilot_panel(page: Page) -> None:
             "steps": [{"n": 1, "tool": "get_invoice", "args": {"id": rid}, "ok": True, "ms": 3, "result": {"code": "invoice", "failed": 1}}]}
     page.route(f"**/api/runs/{rid}/investigate", lambda route: route.fulfill(status=200, json=fake))
     page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
+    open_tab(page, "copilot")
     page.get_by_role("button", name="Investigate with Gemini").click()
     expect(page.locator(".cp-summary")).to_contain_text("I suggest holding")
     expect(page.locator("#cp-reasons + .cp-findings .cp-src")).to_have_text("IBAN history")  # the lists render after the summary
@@ -611,10 +645,19 @@ def _frame(page: Page) -> Image.Image:
     return im.resize((im.width // 8, im.height // 8), Image.BOX)
 
 
-def _changed(a: Image.Image, b: Image.Image, level: int) -> float:
-    """Share of the frame whose colour moved by at least `level` (of 255)."""
-    h = ImageChops.difference(a, b).convert("L").histogram()
-    return sum(h[level:]) / sum(h)
+def _changed(a: Image.Image, b: Image.Image, level: int, mask: Image.Image | None = None) -> float:
+    """Share of the frame (or of the white part of `mask`) whose colour moved by at least `level` (of 255)."""
+    h = ImageChops.difference(a, b).convert("L").histogram(mask)
+    return sum(h[level:]) / max(1, sum(h))
+
+
+def _ground(page: Page, size: tuple[int, int]) -> Image.Image:
+    """A mask of the page ground at the shrunk frame's size: white where no opaque pane covers it (review screen)."""
+    rects = page.evaluate("[...document.querySelectorAll('.rv > *')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    mask = Image.new("L", size, 255)
+    for x0, y0, x1, y1 in rects:
+        mask.paste(0, (int(x0 // 8) - 1, int(y0 // 8) - 1, int(x1 // 8) + 2, int(y1 // 8) + 2))
+    return mask
 
 
 def ambient_light(page: Page) -> None:
@@ -624,21 +667,26 @@ def ambient_light(page: Page) -> None:
     sign_in(page)
     load_samples(page, ["inv-003.txt", "inv-016.pdf", "inv-089.txt"])
     for theme in ("light", "dark"):
-        # the review screen's light is the calm one (0.6x, slower), so its step is measured from 2 levels, not 3
-        for where, visible_min, moving_min, step in (("dashboard", 0.04, 0.01, 3), ("review", 0.01, 0.003, 2)):
+        # the review screen's light is the calm one (0.6x, slower) and never behind its three opaque panes, so there it is
+        # measured on the ground the panes leave (the rail and the gutters), with a step of 2 levels, not 3
+        for where, visible_min, moving_min, step in (("dashboard", 0.04, 0.01, 3), ("review", 0.04, 0.01, 2)):
             page.evaluate(f"localStorage.setItem('id-theme', '{theme}'); location.hash = '#/{where}'; location.reload()")
             page.wait_for_selector(".amb i")
+            if where == "review":
+                page.wait_for_selector(".rv-panel")
             page.mouse.move(2, 600)
             page.wait_for_timeout(1200)  # let the page settle in; the light itself starts mid-drift
             first = _frame(page)
+            mask = _ground(page, first.size) if where == "review" else None
+            of = "of the ground" if mask else "of the frame"
             page.wait_for_timeout(2000)
-            moving = _changed(first, _frame(page), step)
-            check(f"ambient light moves over 2 s ({where}, {theme})", moving >= moving_min, f"{moving:.4f} of the frame changed, want {moving_min}")
+            moving = _changed(first, _frame(page), step, mask)
+            check(f"ambient light moves over 2 s ({where}, {theme})", moving >= moving_min, f"{moving:.4f} {of} changed, want {moving_min}")
             page.evaluate("document.getAnimations().forEach(a => a.pause())")
             with_light = _frame(page)
             page.evaluate("document.querySelector('.amb').style.visibility = 'hidden'")
-            shown = _changed(with_light, _frame(page), 6)
-            check(f"ambient light is visible, not hidden behind opaque surfaces ({where}, {theme})", shown >= visible_min, f"{shown:.4f} of the frame lit, want {visible_min}")
+            shown = _changed(with_light, _frame(page), 6, mask)
+            check(f"ambient light is visible, not hidden behind opaque surfaces ({where}, {theme})", shown >= visible_min, f"{shown:.4f} {of} lit, want {visible_min}")
     page.emulate_media(reduced_motion="reduce")
     page.evaluate("localStorage.setItem('id-theme', 'light'); location.hash = '#/dashboard'; location.reload()")
     page.wait_for_selector(".amb i")

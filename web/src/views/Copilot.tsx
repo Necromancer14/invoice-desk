@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, session } from "../api";
 import type { CopilotStep, Finding, Item, Proposal, Recommendation, RunDetail, Source } from "../types";
 import { Err, FIELD_LABEL, can, money, num, pct, tk, useApp, when } from "../common";
+import { Icon } from "../icons";
 
 /** What the copilot suggests, as a sentence and as a short word for the timeline. */
 export const REC_LABEL: Record<Recommendation, string> = {
@@ -133,7 +134,7 @@ function StepText({ s }: { s: CopilotStep }) {
 }
 
 /** The review copilot panel: what it suggests, why, and the steps it took. The reviewer still decides. */
-export default function Copilot({ run, onRun }: { run: RunDetail; onRun?: (r: RunDetail) => void }) {
+export default function Copilot({ run, onRun, card = false }: { run: RunDetail; onRun?: (r: RunDetail) => void; card?: boolean }) {
   const { t, lang, role, toast } = useApp();
   const [list, setList] = useState<Proposal[] | null>(null);
   const [busy, setBusy] = useState<"rules" | "ai" | null>(null);
@@ -160,9 +161,10 @@ export default function Copilot({ run, onRun }: { run: RunDetail; onRun?: (r: Ru
 
   const summary = p?.summary ? (lang === "ar" ? p.summary.ar || p.summary.en : p.summary.en || p.summary.ar) : "";
   return (
-    <section className="panel copilot col" aria-labelledby="copilot-h" aria-busy={busy != null}>
+    <section className={`${card ? "cp-card" : "panel"} copilot col`} aria-labelledby="copilot-h" aria-busy={busy != null}>
       <div className="row wrap cp-head">
-        <h2 id="copilot-h">{t("Review copilot")}</h2>
+        {card ? <h2 id="copilot-h" className="cp-eyebrow"><Icon name="spark" size={15} />{t("Copilot suggests · you decide")}</h2>
+          : <h2 id="copilot-h">{t("Review copilot")}</h2>}
         {p && <span className="pill cp-mode">{t(MODE_LABEL[p.mode])}{p.model && <> · <bdi dir="ltr">{p.model}</bdi></>}</span>}
       </div>
       <p className="muted small">{t("It looks things up and suggests. It cannot approve or reject; you decide.")}</p>

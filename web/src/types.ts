@@ -9,7 +9,8 @@ export interface Fields {
   total: number | null; qr_payload: string | null; line_items: LineItem[] | null; invoice_type?: "standard" | "simplified" | null;
   iban?: string | null; po_number?: string | null;
 }
-export interface RuleResult { key: string; name: string; severity: Severity; status: "pass" | "fail" | "skip"; detail: string; risk?: "high" }
+/** type: the rule's type when the run was checked (from the run detail; null if that rule is gone). */
+export interface RuleResult { key: string; name: string; severity: Severity; status: "pass" | "fail" | "skip"; detail: string; risk?: "high"; type?: string | null }
 export interface TraceStep { step: string; ms: number; ok: boolean; detail: string; at: string }
 export interface RunSummary {
   id: number; filename: string; content_type: string; size: number; source: string; status: Status; mode: "rules" | "ai";
@@ -20,6 +21,8 @@ export interface RunSummary {
 export interface QueueItem {
   id: number; filename: string; created_at: string; seller: string | null; invoice_number: string | null;
   total: number | null; currency: string | null; failed_checks: number; high_risk?: boolean;
+  /** an upper amount limit in the rules was crossed */
+  high_value?: boolean;
 }
 export interface Vendor {
   id: number; name_en: string | null; name_ar: string | null; vat: string | null; iban: string | null; currency: string;

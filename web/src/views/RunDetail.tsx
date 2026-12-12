@@ -2,11 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, fileBlobUrl } from "../api";
 import type { Fields, PoStatus, RunDetail as Run, TimelineEvent } from "../types";
 import { reason } from "../reasons";
-import { CheckMark, Err, FIELD_LABEL, StatusPill, can, money, num, pct, tk, useApp, when } from "../common";
+import { CheckMark, FIELD_LABEL, StatusPill, can, money, num, pct, tk, useApp, when } from "../common";
 import { MODE_LABEL, REC_SHORT } from "./Copilot";
 
 /** ltr: codes, dates and amounts, typed and shown left-to-right even in Arabic. Labels come from FIELD_LABEL. */
-const EDIT_FIELDS: { key: keyof Fields; type?: "number" | "date"; wide?: boolean; ltr?: boolean }[] = [
+export const EDIT_FIELDS: { key: keyof Fields; type?: "number" | "date"; wide?: boolean; ltr?: boolean }[] = [
   { key: "invoice_number", ltr: true }, { key: "issue_date", type: "date", ltr: true },
   { key: "seller_name", wide: true }, { key: "seller_vat", ltr: true },
   { key: "due_date", type: "date", ltr: true }, { key: "buyer_name", wide: true }, { key: "buyer_vat", ltr: true },
@@ -15,7 +15,7 @@ const EDIT_FIELDS: { key: keyof Fields; type?: "number" | "date"; wide?: boolean
 ];
 
 /** UBL tax category of a line. Lines without one are standard-rated. */
-const VAT_CATEGORY = { S: tk("Standard rate"), Z: tk("Zero-rated"), E: tk("Exempt"), O: tk("Out of scope") };
+export const VAT_CATEGORY = { S: tk("Standard rate"), Z: tk("Zero-rated"), E: tk("Exempt"), O: tk("Out of scope") };
 
 /** Indents an XML document for reading, two spaces a level; an element holding only text stays on one line.
  *  If the XML cannot be parsed the original text is shown unchanged. */
@@ -219,7 +219,7 @@ const PO_TONE: Record<PoStatus, string> = { no_po: "", not_found: "warn", vendor
 
 /** Which vendor the invoice was matched to, how closely and on what, plus its purchase order.
  *  Reviewers can link an unmatched seller name to a vendor; the run's checks are then run again. */
-function VendorPanel({ run, onChange }: { run: Run; onChange?: (r: Run) => void }) {
+export function VendorPanel({ run, onChange }: { run: Run; onChange?: (r: Run) => void }) {
   const { t, role, toast } = useApp();
   const [busy, setBusy] = useState(false);
   const vm = run.vendor_match, po = run.po_match;
@@ -268,7 +268,7 @@ function VendorPanel({ run, onChange }: { run: Run; onChange?: (r: Run) => void 
 }
 
 /** A reason the server wrote, in the reader's language when it is a known sentence (see reasons.ts). */
-function Why({ text, className }: { text: string; className: string }) {
+export function Why({ text, className }: { text: string; className: string }) {
   const { t, lang } = useApp();
   const shown = reason(text, t, lang);
   return <p className={className}><bdi dir={shown === text ? "auto" : "rtl"}>{shown}</bdi></p>;
@@ -348,9 +348,22 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
   );
 }
 
-export function Evidence({ run, onChange, checks = true }: { run: Run; onChange?: (r: Run) => void; checks?: boolean }) {
+/** What the invoice's QR code says, decoded in the browser; nothing when there is no QR payload. */
+export function QrValues({ run }: { run: Run }) {
   const { t } = useApp();
   const qr = decodeQr((run.final_fields ?? run.extracted)?.qr_payload);
+  if (!qr) return null;
+  return (
+    <section>
+      <h3 className="sec-title">{t("What the QR code says")}</h3>
+      {qr.recovered && <p className="muted">{t("Read from a wrongly built QR code: its lengths count letters, not bytes.")}</p>}
+      <dl className="qr-list">{QR_TAGS.filter(([n]) => qr.values[n]).map(([n, label]) => <div key={n}><dt>{t(label)}</dt><dd dir="auto">{qr.values[n]}</dd></div>)}</dl>
+    </section>
+  );
+}
+
+export function Evidence({ run, onChange, checks = true, qr = true }: { run: Run; onChange?: (r: Run) => void; checks?: boolean; qr?: boolean }) {
+  const { t } = useApp();
   return (
     <div className="col evidence">
       {checks && (
@@ -360,13 +373,7 @@ export function Evidence({ run, onChange, checks = true }: { run: Run; onChange?
         </section>
       )}
       <VendorPanel run={run} onChange={onChange} />
-      {qr && (
-        <section>
-          <h3 className="sec-title">{t("What the QR code says")}</h3>
-          {qr.recovered && <p className="muted">{t("Read from a wrongly built QR code: its lengths count letters, not bytes.")}</p>}
-          <dl className="qr-list">{QR_TAGS.filter(([n]) => qr.values[n]).map(([n, label]) => <div key={n}><dt>{t(label)}</dt><dd dir="auto">{qr.values[n]}</dd></div>)}</dl>
-        </section>
-      )}
+      {qr && <QrValues run={run} />}
       {run.timeline && run.timeline.length > 0 && (
         <section>
           <h3 className="sec-title">{t("Timeline")}</h3>
@@ -389,83 +396,6 @@ export function Evidence({ run, onChange, checks = true }: { run: Run; onChange?
       )}
       {run.extraction?.notes?.map((n, i) => <div key={i} className="notice warn" dir="auto">{t(n)}</div>)}
     </div>
-  );
-}
-
-/** Editable fields + decision buttons. Used on the review screen. */
-export function ReviewForm({ run, onDone, children }: { run: Run; onDone: (r: Run) => void; children?: ReactNode }) {
-  const { t, role, toast, refreshCounts } = useApp();
-  const base = run.extracted ?? ({} as Fields);
-  const [vals, setVals] = useState<Record<string, string>>({});
-  const [note, setNote] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setVals({}); setNote(""); setErr(null); }, [run.id]);
-  const shown = (k: keyof Fields) => (k in vals ? vals[k] : base[k] == null ? "" : String(base[k]));
-  const dirty = (k: keyof Fields) => k in vals && vals[k] !== (base[k] == null ? "" : String(base[k]));
-  const canAct = can(role, "reviewer");
-
-  async function decide(decision: "approve" | "reject") {
-    setBusy(true); setErr(null);
-    const edits: Record<string, unknown> = {};
-    for (const f of EDIT_FIELDS) if (dirty(f.key)) edits[f.key] = vals[f.key];
-    try {
-      const out = await api<Run>(`/runs/${run.id}/review`, { method: "POST", body: { decision, note, edits } });
-      toast(decision === "approve" ? t("Approved") : t("Rejected")); refreshCounts(-1); onDone(out);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-  }
-  useEffect(() => {
-    if (!canAct) return;
-    const h = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "a") { e.preventDefault(); decide("approve"); }
-      // preventDefault keeps the "r" itself from landing in the note once it has focus
-      if (e.key === "r") { e.preventDefault(); (document.getElementById("reject-note") as HTMLTextAreaElement | null)?.focus(); }
-    };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.id, vals, note, canAct]);
-
-  return (
-    <>
-      <section className="panel">
-        <h2>{t("Fields read from the invoice")}</h2>
-        <div className="fieldgrid">
-          {EDIT_FIELDS.map((f) => {
-            const fc = run.extraction?.field_confidence?.[f.key as string];
-            const empty = shown(f.key) === "";
-            return (
-              <label key={f.key} className={`f ${f.wide ? "wide" : ""} ${dirty(f.key) ? "edited" : ""}`}>
-                <span>{t(FIELD_LABEL[f.key])}{f.type === "date" && <span className="hint"> (<bdi dir="ltr">YYYY-MM-DD</bdi>)</span>}</span>
-                <input type="text" dir={f.ltr ? "ltr" : "auto"} inputMode={f.type === "number" ? "decimal" : undefined} value={shown(f.key)} disabled={!canAct}
-                  aria-invalid={empty} placeholder={empty ? t("Missing") : ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
-                {fc != null && <span className={`conf ${fc < 0.85 ? "low" : ""}`} title={t("confidence {pct}", { pct: pct(fc) })}><i style={{ width: `${fc * 100}%` }} /></span>}
-              </label>
-            );
-          })}
-        </div>
-        {base.line_items && base.line_items.length > 0 && (
-          <div className="tw lines" tabIndex={0} role="region" aria-label={t("Line items")}><table><thead><tr><th>{t("Item")}</th><th className="n">{t("Qty")}</th><th className="n">{t("Unit price")}</th><th className="n">{t("Line total")}</th><th>{t("VAT")}</th></tr></thead>
-            <tbody>{base.line_items.map((l, i) => <tr key={i}><td>{l.description}</td><td className="n">{l.quantity == null ? "–" : num(l.quantity, Number.isInteger(l.quantity) ? 0 : 2)}</td><td className="n">{money(l.unit_price)}</td><td className="n">{money(l.line_total)}</td><td className="small">{t(VAT_CATEGORY[l.vat_category || "S"])}</td></tr>)}</tbody></table></div>
-        )}
-      </section>
-      {children}
-      {/* stays on screen while the reviewer scrolls through the fields and evidence */}
-      <section className="decide" aria-label={t("Decision")}>
-        <label className="f"><span>{t("Note")} <span className="hint">{t("(required when rejecting)")}</span></span>
-          <textarea id="reject-note" dir="auto" rows={2} value={note} onChange={(e) => setNote(e.target.value)} disabled={!canAct} />
-        </label>
-        <Err msg={err} />
-        <div className="decide-row">
-          <button className="btn primary" disabled={!canAct || busy} onClick={() => decide("approve")}>{t("Approve")} <kbd>a</kbd></button>
-          <button className="btn danger" disabled={!canAct || busy} onClick={() => decide("reject")}>{t("Reject")}</button>
-          {!canAct && <span className="muted small">{t("Viewers can read but not decide. Sign in as reviewer.")}</span>}
-          <span className="rq-keys">{t("Shortcuts")}: <kbd>j</kbd> {t("next")} · <kbd>k</kbd> {t("previous")} · <kbd>a</kbd> {t("approve")} · <kbd>r</kbd> {t("jump to note")}</span>
-        </div>
-      </section>
-    </>
   );
 }
 
