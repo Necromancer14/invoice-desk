@@ -184,6 +184,12 @@ def test_mobile_has_a_top_bar_a_bottom_bar_and_a_sheet_between_them():
     assert ':root[dir="rtl"] .side { transform: translateX(105%); }' in mobile
 
 
+def test_phone_review_opens_on_the_original():
+    panel = (WEB / "views" / "ReviewPanel.tsx").read_text(encoding="utf-8")
+    assert 'const first: Tab = phone ? "document" : "checks";' in panel
+    assert "useState<Tab>(first)" in panel and "setTab(first)" in panel
+
+
 def test_copilot_says_what_is_wrong_with_a_wrongly_built_qr():
     cp = (WEB / "views" / "Copilot.tsx").read_text(encoding="utf-8")
     # the rule-based finding and an AI reason both carry the check's own words when the QR itself is built wrongly

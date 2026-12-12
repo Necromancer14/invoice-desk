@@ -114,9 +114,13 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, po
   const [err, setErr] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>("checks");
+  // a phone opens on the original, as in the mock; a wider screen shows the original beside the panel
+  const first: Tab = phone ? "document" : "checks";
+  const [tab, setTab] = useState<Tab>(first);
   const noteRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { setVals({}); setNote(""); setNoteOpen(false); setErr(null); setHint(null); setTab("checks"); }, [run.id]);
+  useEffect(() => { setVals({}); setNote(""); setNoteOpen(false); setErr(null); setHint(null); setTab(first); }, [run.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // turning a phone into a wider screen (or back) leaves no tab that is not offered
+  useEffect(() => { if (!tabs.includes(tab)) setTab(first); }, [phone]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = (k: keyof Fields) => (k in vals ? vals[k] : base[k] == null ? "" : String(base[k]));
   const dirty = (k: keyof Fields) => k in vals && vals[k] !== (base[k] == null ? "" : String(base[k]));
   const canAct = can(role, "reviewer") && run.status === "needs_review";

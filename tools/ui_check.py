@@ -565,8 +565,14 @@ def phone_review(page: Page) -> None:
         page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review'; location.reload()")
         page.wait_for_selector(".rvm-top")
         tabs = page.locator(".rv-tabs [role=tab]")
+        expect(tabs).to_have_count(3)
         check(f"phone: three tabs, the original first ({lang})", tabs.count() == 3 and tabs.first.get_attribute("id") == "rv-tab-document")
-        check(f"phone: the original is not shown outside its tab ({lang})", page.locator(".rv-doc").count() == 0)
+        expect(page.locator("#rv-pane-document")).to_be_visible()
+        check(f"phone: opens on the Document tab, as in the mock ({lang})", tabs.first.get_attribute("aria-selected") == "true")
+        inside = page.locator(".rv-doc").count() == 1 and page.locator("#rv-pane-document .rv-doc").count() == 1
+        page.locator("#rv-tab-checks").click()
+        expect(page.locator("#rv-pane-checks")).to_be_visible()
+        check(f"phone: the original is not shown outside its tab ({lang})", inside and page.locator(".rv-doc").count() == 0)
         bar = page.evaluate("""() => { const b = document.querySelector('.rv-btns').getBoundingClientRect(), n = document.querySelector('.m-nav').getBoundingClientRect();
             return [Math.round(b.top), Math.round(b.bottom), Math.round(n.top)]; }""")
         check(f"phone: Reject and Approve sit just above the bottom navigation ({lang})", abs(bar[1] - bar[2]) <= 1 and bar[0] > 600, str(bar))
