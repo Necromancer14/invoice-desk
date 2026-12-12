@@ -72,6 +72,10 @@ immediately as today: no Undo, nothing held in the browser. All of it off under 
 
 ## Area 6: mobile
 
+Built. Reject and Approve sit in a bar above the bottom navigation, which keeps the app's pages one tap away; the
+navigation now has a fixed 61 px height in both languages so the bar, drawer and sheet line up with it. The Fields and
+Timeline tabs stay on wider screens (a phone reviewer can open the invoice in Runs for those).
+
 Review at 390 px: top bar (Queue drawer button with count, position, previous, next), summary (status, seller, total,
 verdict), sticky tabs Document, Checks, Copilot, a bottom bar with Reject and Approve; the queue as a drawer from the
 start edge. Show on invoice from the Checks tab switches to Document and draws the ring. Dashboard: intro full width,

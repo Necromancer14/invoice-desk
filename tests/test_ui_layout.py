@@ -128,6 +128,23 @@ def test_review_motion_follows_the_decision_and_respects_reduced_motion():
     assert ':root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }' in CSS
 
 
+def test_phone_review_layout():
+    mobile = CSS.split("@media (max-width: 800px)", 1)[1]
+    # the script's breakpoint is the stylesheet's
+    assert 'const PHONE = "(max-width: 800px)";' in REVIEW
+    # the bottom navigation is exactly as tall as the drawer, scrim and decision bar assume
+    assert "height: calc(61px + env(safe-area-inset-bottom));" in mobile
+    for sel in (".rvm .rv-q {", ".rvm-scrim {", ".rvm .rv-btns {"):
+        rule = mobile.split(sel, 1)[1].split("}", 1)[0]
+        assert "bottom: calc(61px + env(safe-area-inset-bottom))" in rule, sel
+    # a closed drawer is hidden from the keyboard and screen readers; no transform on the panel, or the bar would not be fixed
+    assert "visibility: hidden" in mobile.split(".rvm .rv-q {", 1)[1].split("}", 1)[0]
+    assert ".rvm .rv-panel, .rvm .rv-panel.settle {" in mobile
+    # Document, Checks, Copilot on a phone, and Show on invoice opens Document
+    assert 'const PHONE_TABS: Tab[] = ["document", "checks", "copilot"];' in PANEL
+    assert 'if (m) setTab("document");' in PANEL
+
+
 def test_mobile_has_a_top_bar_a_bottom_bar_and_a_sheet_between_them():
     mobile = CSS.split("@media (max-width: 800px)", 1)[1]
     assert ".m-nav { display: grid; grid-template-columns: repeat(5, 1fr)" in mobile

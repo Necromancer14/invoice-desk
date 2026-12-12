@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type ReactNode } from "react";
 import { api } from "../api";
 import type { Fields, Located, Mark, RunDetail as Run, RuleResult } from "../types";
 import { Err, FIELD_LABEL, STATUS_LABEL, can, day, money, num, pct, tk, useApp } from "../common";
@@ -8,8 +8,10 @@ import { failedFirst, verdict } from "../verdict";
 import { EDIT_FIELDS, Evidence, QrValues, VAT_CATEGORY, Why } from "./RunDetail";
 import Copilot from "./Copilot";
 
-type Tab = "checks" | "copilot" | "fields" | "timeline";
+type Tab = "document" | "checks" | "copilot" | "fields" | "timeline";
 const TABS: Tab[] = ["checks", "copilot", "fields", "timeline"];
+/** Phones: the original is a tab too, and the panel keeps the three a reviewer needs to decide. */
+const PHONE_TABS: Tab[] = ["document", "checks", "copilot"];
 
 /** Why nothing is marked on the original, when locate has no spot for the field. */
 const NOT_LOCATED: Record<string, string> = {
@@ -91,12 +93,18 @@ export function CheckRows({ run, point }: { run: Run; point?: Pointing }) {
 
 /** The right-hand panel of the review screen: the decision at the top, then the tabs.
  *  It owns the field edits and the note, so a correction made in Fields goes with Approve or Reject. */
-export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, point, settle = false }: {
+export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, point: given, settle = false, doc }: {
   run: Run; pos: number; total: number; onStep: (d: number) => void; onDone: (r: Run) => void; onRun: (r: Run) => void; point?: Pointing;
   settle?: boolean;
+  /** Phones: the original, shown as the Document tab. */
+  doc?: ReactNode;
 }) {
   // kept for the life of this panel, so a later render cannot cut the settle animation short
   const [settling] = useState(settle);
+  const phone = doc !== undefined;
+  const tabs = phone ? PHONE_TABS : TABS;
+  // on a phone, Show on invoice opens the Document tab so the ring can be seen
+  const point: Pointing | undefined = given && phone ? { ...given, onShow: (m) => { given.onShow(m); if (m) setTab("document"); } } : given;
   const { t, lang, role, toast, refreshCounts } = useApp();
   const base = run.extracted ?? ({} as Fields);
   const f = run.final_fields ?? run.extracted ?? ({} as Fields);
@@ -143,12 +151,12 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, po
 
   // tabs: arrow keys move between them (mirrored in Arabic), Home and End jump to the ends
   const tabKeys = (e: RKeyboardEvent) => {
-    const i = TABS.indexOf(tab), back = lang === "ar" ? "ArrowRight" : "ArrowLeft", fwd = lang === "ar" ? "ArrowLeft" : "ArrowRight";
-    const to = e.key === fwd ? (i + 1) % TABS.length : e.key === back ? (i + TABS.length - 1) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+    const n = tabs.length, i = tabs.indexOf(tab), back = lang === "ar" ? "ArrowRight" : "ArrowLeft", fwd = lang === "ar" ? "ArrowLeft" : "ArrowRight";
+    const to = e.key === fwd ? (i + 1) % n : e.key === back ? (i + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
     if (to < 0) return;
-    e.preventDefault(); setTab(TABS[to]); document.getElementById(`rv-tab-${TABS[to]}`)?.focus();
+    e.preventDefault(); setTab(tabs[to]); document.getElementById(`rv-tab-${tabs[to]}`)?.focus();
   };
-  const TAB_LABEL: Record<Tab, string> = { checks: t("Checks"), copilot: t("Copilot"), fields: t("Fields"), timeline: t("Timeline") };
+  const TAB_LABEL: Record<Tab, string> = { document: t("Document"), checks: t("Checks"), copilot: t("Copilot"), fields: t("Fields"), timeline: t("Timeline") };
 
   return (
     <aside className={`rv-panel${settling ? " settle" : ""}`} aria-label={t("Decision and details")}>
@@ -200,7 +208,7 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, po
       </section>
 
       <div className="rv-tabs" role="tablist" aria-label={t("Details")} onKeyDown={tabKeys}>
-        {TABS.map((k) => (
+        {tabs.map((k) => (
           <button key={k} id={`rv-tab-${k}`} role="tab" aria-selected={tab === k} aria-controls={tab === k ? `rv-pane-${k}` : undefined} tabIndex={tab === k ? 0 : -1} onClick={() => setTab(k)}>
             {TAB_LABEL[k]}{k === "checks" && failedN > 0 && <span className="n">{failedN}</span>}
           </button>
@@ -208,6 +216,7 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, po
       </div>
       <div className="rv-scroll" id={`rv-pane-${tab}`} role="tabpanel" aria-labelledby={`rv-tab-${tab}`} tabIndex={0}>
         {tab !== "copilot" && <h2 className="sr-only">{TAB_LABEL[tab]}</h2>}
+        {tab === "document" && doc}
         {tab === "checks" && <CheckRows run={run} point={point} />}
         {tab === "copilot" && <Copilot run={run} onRun={onRun} card />}
         {tab === "fields" && (

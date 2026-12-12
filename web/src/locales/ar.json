@@ -106,6 +106,8 @@
   "Original invoice": "الفاتورة الأصلية",
   "Open the original": "فتح الأصل",
   "Show on invoice": "عرض على الفاتورة",
+  "Document": "المستند",
+  "Queue": "القائمة",
   "Not located on this image": "لا يمكن تحديد موضعه على هذه الصورة",
   "Not found on the invoice": "لم يُعثر عليه في الفاتورة",
   "Printed in more than one place, so not marked": "مطبوع في أكثر من موضع، لذا لم يُحدَّد",

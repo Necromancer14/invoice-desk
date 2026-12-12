@@ -540,6 +540,57 @@ def review_motion(page: Page) -> None:
     page.evaluate("localStorage.removeItem('id-motion')")
 
 
+def phone_review(page: Page) -> None:
+    """At 390 px: a bar with the queue drawer and previous and next, the summary, tabs Document, Checks, Copilot,
+    and Reject and Approve above the bottom navigation. Show on invoice opens the Document tab with the ring.
+    Nothing scrolls sideways, here or on the dashboard, whose figure tiles sit two by two. Both languages."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    sign_in(page)
+    load_samples(page, ["inv-090.pdf", "inv-092.pdf", "inv-084.xml", "inv-089.txt"])
+    for lang in ("en", "ar"):
+        page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review'; location.reload()")
+        page.wait_for_selector(".rvm-top")
+        tabs = page.locator(".rv-tabs [role=tab]")
+        check(f"phone: three tabs, the original first ({lang})", tabs.count() == 3 and tabs.first.get_attribute("id") == "rv-tab-document")
+        check(f"phone: the original is not shown outside its tab ({lang})", page.locator(".rv-doc").count() == 0)
+        bar = page.evaluate("""() => { const b = document.querySelector('.rv-btns').getBoundingClientRect(), n = document.querySelector('.m-nav').getBoundingClientRect();
+            return [Math.round(b.top), Math.round(b.bottom), Math.round(n.top)]; }""")
+        check(f"phone: Reject and Approve sit just above the bottom navigation ({lang})", abs(bar[1] - bar[2]) <= 1 and bar[0] > 600, str(bar))
+        check(f"phone: nothing scrolls sideways on review ({lang})", page.evaluate("document.documentElement.scrollWidth") <= 390)
+        # the queue drawer
+        qbtn = page.locator(".rvm-top .btn").first
+        qbtn.click()
+        drawer = page.locator(".rv-q.open")
+        expect(drawer).to_be_visible()
+        check(f"phone: the queue opens as a drawer with focus inside ({lang})", page.evaluate("!!document.activeElement.closest('.rv-q')"))
+        page.keyboard.press("Escape")
+        expect(drawer).to_have_count(0)
+        check(f"phone: Escape closes the drawer and focus goes back ({lang})", page.evaluate("document.activeElement === document.querySelector('.rvm-top .btn')"))
+        page.wait_for_timeout(400)  # the slide out, after which the drawer is hidden from keyboard and screen readers
+        check(f"phone: the closed drawer is out of reach ({lang})", page.locator(".rv-q").evaluate("e => getComputedStyle(e).visibility") == "hidden")
+        qbtn.click()
+        second = page.locator(".rv-q.open .rv-qi").nth(1)
+        second.click()
+        expect(page.locator(".rv-q.open")).to_have_count(0)
+        check(f"phone: choosing an invoice closes the drawer and opens it ({lang})", "2" in page.locator(".rvm-top .muted.small").inner_text())
+        # Show on invoice opens the Document tab
+        page.evaluate("location.hash = '#/review'")
+        page.locator(".rv-qi").count()  # the list stays in the DOM inside the closed drawer
+        first = api(page, "GET", "/review/queue")["body"]
+        pdf = next(i["id"] for i in first if i["filename"] == "inv-090.pdf")
+        page.evaluate(f"location.hash = '#/review/{pdf}'")
+        page.wait_for_selector(".rv-verdict .rv-show .btn")
+        page.locator(".rv-verdict .rv-show .btn").click()
+        expect(page.locator("#rv-tab-document[aria-selected=true]")).to_have_count(1)
+        expect(page.locator(".rv-doc .pg .hl")).to_have_count(1, timeout=5000)
+        check(f"phone: Show on invoice opens the Document tab with the ring ({lang})", True)
+    page.evaluate("localStorage.setItem('id-lang', 'en'); location.hash = '#/dashboard'; location.reload()")
+    page.wait_for_selector(".tiles")
+    tops = page.evaluate("() => [...document.querySelectorAll('.tiles > *')].map(e => Math.round(e.getBoundingClientRect().top))")
+    check("phone: dashboard tiles two by two", len(tops) == 4 and tops[0] == tops[1] and tops[2] == tops[3] and tops[2] > tops[0], str(tops))
+    check("phone: nothing scrolls sideways on the dashboard", page.evaluate("document.documentElement.scrollWidth") <= 390)
+
+
 def vendors_and_risk(page: Page) -> None:
     """The Vendors page lists the demo vendor master in Arabic; a changed IBAN is marked high risk in the queue and the
     run detail; a seller can be linked to a vendor in one click; a malformed IBAN is refused with a message."""
@@ -914,7 +965,7 @@ def app_layout(page: Page) -> None:
 
 
 CHECKS = [ambient_light, hover_motion, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
-          vendors_and_risk, click_to_highlight, review_motion, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
+          vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":
     with sync_playwright() as pw:

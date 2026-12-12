@@ -16,6 +16,18 @@ const IMAGE = tk("Image"), FILE = tk("File");
 /** How long a decided row takes to slide out of the queue (the CSS animation .rv-ql li.out lasts as long). */
 const LEAVE_MS = 320;
 
+/** The width at which the review screen takes its phone layout (the same as the CSS breakpoint). */
+const PHONE = "(max-width: 800px)";
+function usePhone() {
+  const [phone, setPhone] = useState(() => matchMedia(PHONE).matches);
+  useEffect(() => {
+    const m = matchMedia(PHONE), h = () => setPhone(m.matches);
+    m.addEventListener("change", h);
+    return () => m.removeEventListener("change", h);
+  }, []);
+  return phone;
+}
+
 /** Review: three panes on the page background. The queue, the original, and the decision with its tabs.
  *  The page itself does not scroll; each pane does. The URL is #/review/<id>. */
 export default function Review({ openId }: { openId?: number }) {
@@ -43,7 +55,21 @@ export default function Review({ openId }: { openId?: number }) {
   const inQueue = sel != null && !!items?.some((i) => i.id === sel);
   const selected = inQueue ? sel : shown[0]?.id;
   const pos = shown.findIndex((i) => i.id === selected);
-  const select = (id: number | undefined) => { setSel(id); if (id == null) go("review"); else go("review", String(id)); };
+  // phones: the queue is a drawer; choosing an invoice closes it, Escape closes it and focus goes back to its button
+  const phone = usePhone();
+  const [qOpen, setQOpen] = useState(false);
+  const qButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+  const closeQueue = (refocus: boolean) => { setQOpen(false); if (refocus) qButton.current?.focus(); };
+  useEffect(() => { if (!phone) setQOpen(false); }, [phone]);
+  useEffect(() => {
+    if (!qOpen) return;
+    drawer.current?.querySelector<HTMLElement>(".rv-qi[aria-current], .rv-qi, input")?.focus();
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); closeQueue(true); } };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [qOpen]);
+  const select = (id: number | undefined) => { setSel(id); setQOpen(false); if (id == null) go("review"); else go("review", String(id)); };
   const step = (d: number) => { const n = shown[pos + d]; if (n) select(n.id); };
 
   // Load the selected run. Answers for an earlier selection are dropped so a slow reply cannot overwrite a newer one.
@@ -143,11 +169,47 @@ export default function Review({ openId }: { openId?: number }) {
     );
   }
 
+  const tray = (
+    <>
+      <div className="rv-docbar">
+        {current && <>
+          <bdi dir="ltr" className="rv-file">{current.filename}</bdi>
+          <span className="muted small">{t(KIND[current.content_type] ?? (current.content_type.startsWith("image/") ? IMAGE : FILE))}</span>
+          <span className="grow" />
+          <button className="btn ghost small" onClick={openOriginal}><Icon name="external" size={15} />{t("Open the original")}</button>
+        </>}
+      </div>
+      <div className="rv-docscroll">
+        {sel != null && items && !inQueue && (
+          <div className="notice warn">
+            {t("Invoice #{id} is no longer waiting for review.", { id: sel })}{" "}
+            <button className="btn small" onClick={() => go("runs", String(sel))}>{t("Open it in Runs")}</button>
+          </div>
+        )}
+        <Err msg={detailErr} />
+        {current && <Document run={current} loc={located} mark={mark} />}
+      </div>
+    </>
+  );
+
   return (
     <>
     <h1 className="sr-only">{t("Review queue")}</h1>
-    <div className="rv">
-      <section className="rv-q" aria-label={t("Invoices waiting for review")}>
+    <div className={phone ? "rv rvm" : "rv"}>
+      {/* phones: a bar with the queue drawer, the position and previous and next; the queue slides in from the start edge */}
+      {phone && (
+        <div className="rvm-top">
+          <button ref={qButton} className="btn small" aria-expanded={qOpen} aria-controls="rv-queue" onClick={() => setQOpen(!qOpen)}>
+            <Icon name="menu" size={16} />{t("Queue")}<span className="num muted">{items?.length ?? ""}</span>
+          </button>
+          <span className="grow" />
+          {pos >= 0 && <span className="muted small">{t("{n} of {total}", { n: pos + 1, total: shown.length })}</span>}
+          <button className="btn ghost icon small" disabled={pos <= 0} onClick={() => step(-1)} aria-label={t("Previous")}><Icon name="chevL" size={16} flip /></button>
+          <button className="btn ghost icon small" disabled={pos < 0 || pos >= shown.length - 1} onClick={() => step(1)} aria-label={t("Next")}><Icon name="chevR" size={16} flip /></button>
+        </div>
+      )}
+      {phone && qOpen && <div className="rvm-scrim" onClick={() => closeQueue(false)} aria-hidden="true" />}
+      <section id="rv-queue" ref={drawer} className={phone && qOpen ? "rv-q open" : "rv-q"} aria-label={t("Invoices waiting for review")}>
         <div className="rv-qhead">
           <div className="rv-qtitle"><b>{t("Waiting")}</b><span className="num muted">{items?.length ?? ""}</span></div>
           <label className="rv-search"><Icon name="search" size={15} />
@@ -182,30 +244,12 @@ export default function Review({ openId }: { openId?: number }) {
         </ul>
       </section>
 
-      <section className="rv-doc" aria-label={t("Original invoice")}>
-        <div className="rv-docbar">
-          {current && <>
-            <bdi dir="ltr" className="rv-file">{current.filename}</bdi>
-            <span className="muted small">{t(KIND[current.content_type] ?? (current.content_type.startsWith("image/") ? IMAGE : FILE))}</span>
-            <span className="grow" />
-            <button className="btn ghost small" onClick={openOriginal}><Icon name="external" size={15} />{t("Open the original")}</button>
-          </>}
-        </div>
-        <div className="rv-docscroll">
-          {sel != null && items && !inQueue && (
-            <div className="notice warn">
-              {t("Invoice #{id} is no longer waiting for review.", { id: sel })}{" "}
-              <button className="btn small" onClick={() => go("runs", String(sel))}>{t("Open it in Runs")}</button>
-            </div>
-          )}
-          <Err msg={detailErr} />
-          {current && <Document run={current} loc={located} mark={mark} />}
-        </div>
-      </section>
+      {!phone && <section className="rv-doc" aria-label={t("Original invoice")}>{tray}</section>}
 
       {current ? (
         <ReviewPanel key={current.id} settle={firstPanel.current} run={current} pos={pos} total={shown.length} onStep={step} onDone={(r) => decided(current.id, r.status.startsWith("approved"))}
-          onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} point={{ loc: located, mark, onShow: setMark }} />
+          onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} point={{ loc: located, mark, onShow: setMark }}
+          doc={phone ? <div className="rv-doc">{tray}</div> : undefined} />
       ) : <aside className="rv-panel" aria-busy="true" />}
     </div>
     </>
