@@ -28,6 +28,8 @@
   --brand: #065F46; --brand-hover: #044A37; --on-brand: #FFFFFF; --brand-soft: #E4F1EB; --brand-ink: #05503B;
   --ok: #0A6A42; --ok-bg: #E8F2EC; --ok-solid: #0D7A4D; --on-ok: #FFFFFF;
   --ok-human: #8FD0AD; --on-ok-human: #0B2A1A;
+  /* outcome chart (checked with the palette validator against this surface) */
+  --chart-auto: #0D7A4D; --chart-person: #6FBF95; --chart-wait: #B5822A; --chart-rej: #5E6A66;
   --warn: #7A5410; --warn-bg: #F6EFE1; --warn-solid: #B5822A; --on-warn: #1C1000;
   --bad: #93392B; --bad-bg: #F7ECE9; --bad-solid: #A9473A; --on-bad: #FFFFFF;
   --risk: #C2412A; --on-risk: #FFFFFF; --risk-ink: #B2361F; --risk-bg: #FCEBE5;
@@ -62,6 +64,7 @@
   --brand: #34D399; --brand-hover: #5EE0AD; --on-brand: #03140D; --brand-soft: #123527; --brand-ink: #86EFC1;
   --ok: #6FD3A1; --ok-bg: #10261C; --ok-solid: #2FBF7A; --on-ok: #03140B;
   --ok-human: #2F7A55; --on-ok-human: #E9FFF2;
+  --chart-auto: #2BB673; --chart-person: #1A7048; --chart-wait: #C08F45; --chart-rej: #64706B;
   --warn: #E2BC7A; --warn-bg: #2A2214; --warn-solid: #C9A061; --on-warn: #1A1000;
   --bad: #E89A8C; --bad-bg: #2E1714; --bad-solid: #D9806F; --on-bad: #1E0605;
   --risk: #F2775A; --on-risk: #1E0805; --risk-ink: #FF8F72; --risk-bg: #3A1810;
@@ -257,10 +260,10 @@ th[aria-sort] { color: var(--ink); }
 .strip { display: flex; height: 28px; border-radius: var(--r-md); overflow: hidden; gap: 2px; background: var(--surface-3); }
 .strip > div { display: flex; align-items: center; padding: 0 10px; font-weight: 600; font-size: var(--t-sm); min-width: 0; white-space: nowrap; overflow: hidden; }
 .strip .a { background: var(--ok-solid); color: var(--on-ok); } .strip .h { background: var(--ok-human); color: var(--on-ok-human); }
-.strip .r { background: var(--warn-solid); color: var(--on-warn); } .strip .x { background: var(--bad-solid); color: var(--on-bad); }
+.strip .r { background: var(--warn-solid); color: var(--on-warn); } .strip .x { background: var(--surface-3); color: var(--ink-2); }
 .legend { display: flex; gap: var(--s2) var(--s5); flex-wrap: wrap; margin-top: var(--s3); font-size: var(--t-sm); color: var(--ink-2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-inline-end: 6px; vertical-align: -1px; }
-.legend i.a { background: var(--ok-solid); } .legend i.h { background: var(--ok-human); } .legend i.r { background: var(--warn-solid); } .legend i.x { background: var(--bad-solid); }
+.legend i.a { background: var(--ok-solid); } .legend i.h { background: var(--ok-human); } .legend i.r { background: var(--warn-solid); } .legend i.x { background: var(--chart-rej); }
 .facts { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s5); }
 .fact { flex: 1 1 140px; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); }
 .fact b { display: block; font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; letter-spacing: -.01em; } .fact span { color: var(--muted); font-size: var(--t-sm); }
@@ -331,16 +334,19 @@ th[aria-sort] { color: var(--ink); }
 .oc-key[aria-pressed="false"] i { opacity: .3; }
 .oc-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .oc-key i, .oc-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
-.oc-key i.a, .oc-tip i.a { background: var(--ok-solid); } .oc-key i.h, .oc-tip i.h { background: var(--ok-human); }
-.oc-key i.r, .oc-tip i.r { background: var(--warn-solid); } .oc-key i.x, .oc-tip i.x { background: var(--bad-solid); }
+.oc-key i.a, .oc-tip i.a, .oc-seg.a { background: var(--chart-auto); } .oc-key i.h, .oc-tip i.h, .oc-seg.h { background: var(--chart-person); }
+.oc-key i.r, .oc-tip i.r, .oc-seg.r { background: var(--chart-wait); } .oc-key i.x, .oc-tip i.x, .oc-seg.x { background: var(--chart-rej); }
 .oc-plot { position: relative; height: 180px; margin-inline-end: 28px; border-bottom: 1px solid var(--line-strong); }
-.oc-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.oc-grid { stroke: var(--line); stroke-dasharray: 3 4; }
-.oc-area { stroke: var(--surface); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.oc-area.a { fill: var(--ok-solid); } .oc-area.h { fill: var(--ok-human); } .oc-area.r { fill: var(--warn-solid); } .oc-area.x { fill: var(--bad-solid); }
-.oc-cursor { stroke: var(--ink-2); stroke-width: 1; }
+.oc-grid { position: absolute; inset-inline: 0; top: 50%; border-top: 1px dashed var(--line); }
+/* one column per day; the bar sits on the baseline, its parts stacked with a 2 px gap and a rounded top end */
 .oc-cols { position: absolute; inset: 0; display: flex; }
-.oc-cols > div { flex: 1; }
+.oc-cols > div { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 2px; border-radius: 4px 4px 0 0; }
+.oc-cols > div.on { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.oc-bar { display: flex; flex-direction: column-reverse; gap: 2px; width: 62%; max-width: 30px; min-height: 2px; border-radius: 4px 4px 0 0; overflow: hidden;
+  transform-origin: bottom; animation: bar-up 520ms var(--ease) both; }
+.oc-cols.dense > div { padding: 0 1px; } .oc-cols.dense .oc-bar { width: 100%; gap: 1px; border-radius: 2px 2px 0 0; }
+.oc-seg { display: block; flex: 1 1 0; min-height: 2px; }
+@keyframes bar-up { from { transform: scaleY(0); } }
 .oc-tip { position: absolute; top: 4px; transform: translateX(8px); display: flex; flex-direction: column; gap: 2px; min-width: 180px; padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--sh-2); font-size: var(--t-sm); pointer-events: none; z-index: 2; }
 .oc-tip.flip { transform: translateX(calc(-100% - 8px)); }
 [dir="rtl"] .oc-tip { transform: translateX(-8px); } [dir="rtl"] .oc-tip.flip { transform: translateX(calc(100% + 8px)); }
@@ -718,7 +724,8 @@ td.td-actions .btn + .btn { margin-inline-start: var(--s1); }
      total), sticky tabs Document, Checks, Copilot, and Reject and Approve in a bar above the bottom navigation */
   .main.main-rail { height: auto; overflow: visible; padding: 0 0 calc(150px + env(safe-area-inset-bottom)); }
   /* phones, dashboard: the figure tiles two by two */
-  .grid.g4.tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid.g4.tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tiles > .tile:nth-child(3) { border-inline-start: 0; } .tiles > .tile:nth-child(n+3) { border-top: 1px solid var(--line); }
   .grid.g4.tiles .tile-value { font-size: 26px; }
   .rv.rvm { display: block; height: auto; padding: 0; }
   .rvm-top { position: sticky; top: 56px; z-index: 6; box-sizing: border-box; height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
@@ -849,6 +856,28 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 :root[dir="rtl"] .switch[aria-checked="true"]::after { transform: translateX(-18px); }
 .switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .setting-row .grow > span { display: block; }
+
+/* dashboard figures: the four tiles as one strip, divided by thin rules; each sparkline draws in from the start */
+.grid.g4.tiles { gap: 0; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--float); overflow: hidden; }
+:root[data-theme="dark"] .grid.g4.tiles { box-shadow: 0 0 0 1px var(--line), var(--float); }
+.tiles > .tile { border: 0; border-radius: 0; box-shadow: none; border-inline-start: 1px solid var(--line); }
+.tiles > .tile:first-child { border-inline-start: 0; }
+.spark-cover { position: absolute; inset-inline: 0; bottom: 0; height: 36px; background: var(--surface); transform: scaleX(0); transform-origin: right center;
+  animation: spark-draw 900ms 150ms var(--ease) both; }
+:root[dir="rtl"] .spark-cover { transform-origin: left center; }
+@keyframes spark-draw { from { transform: scaleX(1); } }
+/* the welcome card and the loading panels carry a little of the page's light, in a corner away from the text */
+.welcome, .skel { position: relative; overflow: hidden; isolation: isolate; }
+.welcome::before, .skel::before { content: ""; position: absolute; z-index: -1; width: 420px; height: 420px; inset-inline-end: -230px; bottom: -260px; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--brand) 16%, transparent), transparent); animation: corner-glow 16s ease-in-out infinite alternate; }
+.welcome::after { content: ""; position: absolute; z-index: -1; width: 220px; height: 220px; inset-inline-end: 60px; bottom: -150px; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hl) 14%, transparent), transparent); animation: corner-glow 22s -6s ease-in-out infinite alternate-reverse; }
+@keyframes corner-glow { from { transform: translate(0, 0) scale(1); } to { transform: translate(-40px, -24px) scale(1.12); } }
+.skel { min-height: 132px; }
+.skel-hero { min-height: 420px; }
+.skel::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 4%, transparent), transparent);
+  transform: translateX(-100%); animation: skel-sheen 1.6s ease-in-out infinite; }
+@keyframes skel-sheen { to { transform: translateX(100%); } }
 
 /* review motion. The panes settle in once per visit; a high-risk check pulses once; the ring draws itself onto the
    value; a decided row shows a check mark (approved) and slides out, then the rows below glide up (done in script).

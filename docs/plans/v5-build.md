@@ -83,6 +83,13 @@ period and source on their own rows, 2 by 2 tiles, bottom nav. No page overflows
 
 ## Area 7: the other pages and the dashboard
 
+Built. Upload, Runs, Rules, Vendors, Evaluation, Audit and Settings already carried the Nakheel style from area 1
+(page title on the ground, opaque panels, quiet tables); a look at each in light and dark found nothing more to change.
+The chart palette was run through the dataviz validator in both modes: separation, lightness and contrast pass; the
+rejected slot reads gray on purpose (the approved spec asks for a quiet neutral), with the legend, the tooltip and the
+day list for screen readers alongside. The series order (emerald, light emerald, amber, neutral) keeps the two that
+would be hard to tell apart from touching.
+
 Upload, Runs, Rules, Vendors, Evaluation, Audit, Settings in the Nakheel style (page title on the ground, opaque panels,
 quiet tables). Dashboard: greeting, merged tile strip with sparklines that draw in, the headline share, the outcome
 chart as clean stacked bars per day (approved automatically emerald, approved by a person a lighter emerald, rejected a

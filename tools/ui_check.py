@@ -209,12 +209,26 @@ def dashboard_layout(page: Page) -> None:
     order = page.evaluate("""() => { const h = document.querySelector('.headline'), s = document.querySelector('.strip');
         return !!h && !!s && (h.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) > 0; }""")
     check("dashboard: headline figure comes before the status bar", order)
-    check("dashboard: one area per outcome", page.locator(".oc-area").count() == 4)
+    check("dashboard: a legend key per outcome", page.locator(".oc-key").count() == 4)
+    # stacked bars: one bar for today, its parts separated by a gap, approved in emerald and waiting in amber
+    bars = page.locator(".oc-bar")
+    check("dashboard: the day's invoices are one stacked bar", bars.count() == 1 and bars.first.locator(".oc-seg").count() >= 2,
+          f"{bars.count()} bars")
+    colours = page.evaluate("""() => Object.fromEntries([...document.querySelectorAll('.oc-seg')].map(e => [e.className.split(' ')[1], getComputedStyle(e).backgroundColor]))""")
+    tokens = page.evaluate("""() => { const s = getComputedStyle(document.documentElement), c = document.createElement('i'); document.body.append(c);
+        const out = {}; for (const [k, v] of [['a', '--chart-auto'], ['r', '--chart-wait']]) { c.style.background = s.getPropertyValue(v); out[k] = getComputedStyle(c).backgroundColor; }
+        c.remove(); return out; }""")
+    check("dashboard: approved in emerald, waiting in amber", all(colours.get(k) == v for k, v in tokens.items() if k in colours) and "r" in colours,
+          f"{colours} vs {tokens}")
+    gap = bars.first.evaluate("e => getComputedStyle(e).rowGap")
+    check("dashboard: a gap between the parts of a bar", gap == "2px", gap)
     top, mid = page.locator(".dc-tick.top").inner_text(), page.locator(".dc-tick.mid").inner_text()
     check("dashboard: scale has a whole-number halfway mark", top == "4" and mid == "2", f"{top} / {mid}")
+    first_cls = "." + (page.locator(".oc-key i").first.get_attribute("class") or "a")
+    before = page.locator(f".oc-seg{first_cls}").count()
     page.locator(".oc-key").first.click()
-    check("dashboard: the legend hides a series", page.locator(".oc-area").count() == 3
-          and page.locator(".oc-key").first.get_attribute("aria-pressed") == "false")
+    check("dashboard: the legend hides a series", before > 0 and page.locator(f".oc-seg{first_cls}").count() == 0
+          and page.locator(".oc-key").first.get_attribute("aria-pressed") == "false", f"{before} parts before")
     page.locator(".oc-key").first.click()
     page.locator(".oc-cols > div").last.hover()
     expect(page.locator(".oc-tip")).to_be_visible()

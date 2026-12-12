@@ -67,7 +67,8 @@ function CountUp({ value, fmt }: { value: number | null; fmt: (n: number | null)
   return <>{fmt(useCountUp(value))}</>;
 }
 
-/** The outcome series, bottom to top, in the status colours. */
+/** The outcome series, bottom to top: approved in emerald (a person's approvals lighter), waiting in amber, rejected
+ *  in a quiet neutral. The order keeps the light emerald away from the neutral (checked with the palette validator). */
 const SERIES = [
   { k: "auto", cls: "a", label: tk("Approved automatically") }, { k: "person", cls: "h", label: tk("Approved by a person") },
   { k: "review", cls: "r", label: tk("Waiting for review") }, { k: "rejected", cls: "x", label: tk("Rejected or failed") },
@@ -163,12 +164,15 @@ function Tile({ label, value, title, delta, spark, foot }: { label: string; valu
       <div className="tile-foot">{delta}</div>
       {foot && <span className="muted small tile-note">{foot}</span>}
       <Spark values={spark} />
+      {/* the line draws in from the start of the period: a cover over it shrinks away (transform only) */}
+      {spark.length > 1 && <span className="spark-cover" aria-hidden="true" />}
     </div>
   );
 }
 
-/** Invoices per day, stacked by outcome, as areas on a baseline. The legend switches a series off and on; a column
- *  under the pointer shows that day's counts. A list of the days is there for screen readers. */
+/** Invoices per day (or hour, for Today), one bar each, stacked by outcome with a thin gap between the parts. The
+ *  legend switches a series off and on; the bar under the pointer shows that day's counts. A list of the days is
+ *  there for screen readers. Bars are laid out in the reading direction, so time runs right to left in Arabic. */
 function OutcomeChart({ series }: { series: PeriodDay[] }) {
   const { t } = useApp();
   const [off, setOff] = useState<Set<SeriesKey>>(new Set());
@@ -176,27 +180,7 @@ function OutcomeChart({ series }: { series: PeriodDay[] }) {
   const shown = SERIES.filter((s) => !off.has(s.k));
   const totals = series.map((d) => shown.reduce((a, s) => a + d[s.k], 0));
   const top = niceMax(Math.max(0, ...totals));
-  const W = 1000, H = 200, n = series.length;
-  const x = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
-  const y = (v: number) => H - (v / top) * H;
-  // Each edge is a run of cubic curves whose control points sit halfway across at the two end heights: smooth, never
-  // overshooting a day's value, and since every edge uses the same x steps a layer never crosses the one below it.
-  const edge = (vals: number[], rev: boolean) => {
-    const pts = vals.map((v, i) => [x(i), y(v)] as const);
-    if (rev) pts.reverse();
-    return pts.map(([px, py], i) => {
-      if (i === 0) return `${px},${py}`;
-      const [qx, qy] = pts[i - 1], mx = (qx + px) / 2;
-      return `C${mx},${qy} ${mx},${py} ${px},${py}`;
-    }).join(" ");
-  };
-  const layers: { k: SeriesKey; cls: string; d: string }[] = [];
-  const base = series.map(() => 0);
-  for (const s of shown) {
-    const lower = [...base];
-    series.forEach((d, i) => { base[i] += d[s.k]; });
-    layers.push({ k: s.k, cls: s.cls, d: `M${edge(base, false)} L${edge(lower, true)}Z` });
-  }
+  const n = series.length;
   const h = hover == null ? null : series[hover];
   return (
     <figure className="oc">
@@ -211,16 +195,20 @@ function OutcomeChart({ series }: { series: PeriodDay[] }) {
       <div className="oc-plot" aria-hidden="true">
         <span className="dc-tick top num">{num(top)}</span>
         <span className="dc-tick mid num">{num(top / 2)}</span>
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={isRtl() ? { transform: "scaleX(-1)" } : undefined}>
-          <line x1="0" x2={W} y1={H / 2} y2={H / 2} className="oc-grid" vectorEffect="non-scaling-stroke" />
-          {layers.map((l) => <path key={l.k} d={l.d} className={`oc-area ${l.cls}`} />)}
-          {hover != null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} className="oc-cursor" vectorEffect="non-scaling-stroke" />}
-        </svg>
-        <div className="oc-cols" onMouseLeave={() => setHover(null)}>
-          {series.map((d, i) => <div key={d.day} onMouseEnter={() => setHover(i)} />)}
+        <span className="oc-grid" />
+        <div className={`oc-cols${n > 45 ? " dense" : ""}`} onMouseLeave={() => setHover(null)}>
+          {series.map((d, i) => (
+            <div key={d.day} className={hover === i ? "on" : undefined} onMouseEnter={() => setHover(i)}>
+              {totals[i] > 0 && (
+                <span className="oc-bar" style={{ height: `${(totals[i] / top) * 100}%` }}>
+                  {shown.map((s) => d[s.k] > 0 && <i key={s.k} className={`oc-seg ${s.cls}`} style={{ flexGrow: d[s.k] }} />)}
+                </span>
+              )}
+            </div>
+          ))}
         </div>
         {h && (
-          <div className={`oc-tip${hover! > n / 2 ? " flip" : ""}`} style={{ insetInlineStart: `${(hover! / Math.max(1, n - 1)) * 100}%` }}>
+          <div className={`oc-tip${hover! > n / 2 ? " flip" : ""}`} style={{ insetInlineStart: `${((hover! + 0.5) / n) * 100}%` }}>
             <b>{pointLabel(h.day)}</b>
             {SERIES.map((s) => <span key={s.k}><i className={s.cls} />{t(s.label)} <b className="num">{num(h[s.k])}</b></span>)}
             {h.value > 0 && <span className="muted"><bdi dir="ltr" className="num">{money(h.value, "SAR")}</bdi></span>}
@@ -323,7 +311,20 @@ export default function Dashboard() {
     </>
   );
   const plain = <Head title={t("Dashboard")} sub={t("Every invoice ends up in one of these states. Most should clear without a person touching them.")}>{controls}</Head>;
-  if (!data) return <>{plain}<Err msg={error} /></>;
+  if (!data) {
+    // while the figures load: the page's shape in quiet panels, so nothing jumps when they arrive
+    return (
+      <>{plain}<Err msg={error} />
+        {!error && (
+          <div className="col dash dash-skel" role="status" aria-busy="true">
+            <span className="sr-only">{t("Loading the dashboard")}</span>
+            <div className="grid g4 tiles" aria-hidden="true">{[0, 1, 2, 3].map((i) => <div key={i} className="panel tile skel" />)}</div>
+            <div className="panel skel skel-hero" aria-hidden="true" />
+          </div>
+        )}
+      </>
+    );
+  }
   const [s, activity] = data;
   const p = s.period!;
   if (s.uploads === 0 && source === "upload") return <>{plain}<Err msg={error} /><Welcome onLoaded={reload} /></>;

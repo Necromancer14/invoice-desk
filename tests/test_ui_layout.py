@@ -145,6 +145,36 @@ def test_phone_review_layout():
     assert 'if (m) setTab("document");' in PANEL
 
 
+DASH = (WEB / "views" / "Dashboard.tsx").read_text(encoding="utf-8")
+
+
+def test_outcome_chart_is_stacked_bars_in_the_approved_colours():
+    light = CSS.split(":root {", 1)[1].split("}", 1)[0]
+    dark = CSS.split(':root[data-theme="dark"] {', 1)[1].split("}", 1)[0]
+    for block in (light, dark):
+        for token in ("--chart-auto", "--chart-person", "--chart-wait", "--chart-rej"):
+            assert token + ":" in block, token
+    # bars, not areas: one column per day, parts stacked from the baseline with a 2 px gap and a rounded top
+    assert "oc-area" not in DASH and "oc-area" not in CSS and 'className="oc-bar"' in DASH
+    assert re.search(r"\.oc-bar \{[^}]*flex-direction: column-reverse; gap: 2px;[^}]*border-radius: 4px 4px 0 0;", CSS)
+    # amber only for waiting; rejected is the quiet neutral, not the error red
+    assert ".oc-seg.r { background: var(--chart-wait); }" in CSS.replace(".oc-key i.r, .oc-tip i.r, ", "")
+    assert ".oc-seg.x { background: var(--chart-rej); }" in CSS.replace(".oc-key i.x, .oc-tip i.x, ", "")
+    assert "--warn-solid" not in CSS.split(".oc-key i.a", 1)[1].split(".oc-plot", 1)[0]
+    # the order the palette was validated in: emerald, light emerald, amber, neutral (bottom to top)
+    order = re.findall(r'\{ k: "(\w+)", cls: "\w"', DASH.split("const SERIES", 1)[1].split("] as const", 1)[0])
+    assert order == ["auto", "person", "review", "rejected"]
+
+
+def test_dashboard_loading_and_welcome_have_their_own_light_away_from_text():
+    assert 'className="col dash dash-skel" role="status" aria-busy="true"' in DASH
+    assert ".welcome::before, .skel::before {" in CSS
+    glow = CSS.split(".welcome::before, .skel::before {", 1)[1].split("}", 1)[0]
+    assert "z-index: -1" in glow and "inset-inline-end: -" in glow and "bottom: -" in glow
+    # sparklines draw in with a transform only
+    assert "@keyframes spark-draw { from { transform: scaleX(1); } }" in CSS
+
+
 def test_mobile_has_a_top_bar_a_bottom_bar_and_a_sheet_between_them():
     mobile = CSS.split("@media (max-width: 800px)", 1)[1]
     assert ".m-nav { display: grid; grid-template-columns: repeat(5, 1fr)" in mobile
