@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, fileBlobUrl } from "../api";
 import type { Located, Mark, QueueItem, RunDetail } from "../types";
 import { Err, ago, money, tk, useApp, useLoad } from "../common";
 import { Icon } from "../icons";
 import { typing } from "../CommandBar";
+import { reducedMotion } from "../motion";
 import { Document } from "./RunDetail";
 import ReviewPanel from "./ReviewPanel";
 
@@ -12,6 +13,8 @@ type Filter = "all" | "risk" | "big";
 /** What kind of file the original is, for the tray's header. */
 const KIND: Record<string, string> = { "text/plain": tk("Text"), "application/pdf": tk("PDF"), "application/xml": tk("XML") };
 const IMAGE = tk("Image"), FILE = tk("File");
+/** How long a decided row takes to slide out of the queue (the CSS animation .rv-ql li.out lasts as long). */
+const LEAVE_MS = 320;
 
 /** Review: three panes on the page background. The queue, the original, and the decision with its tabs.
  *  The page itself does not scroll; each pane does. The URL is #/review/<id>. */
@@ -76,16 +79,39 @@ export default function Review({ openId }: { openId?: number }) {
     return () => window.removeEventListener("keydown", h);
   });
 
-  /** After a decision: drop the item and move to the one that took its place, or the previous one if it was last. */
-  function decided(id: number) {
-    const list = items ?? [];
+  /** After a decision (already saved on the server): move to the invoice that takes its place, or the previous one if
+   *  it was last. The decided row shows a check mark if approved and slides out; the rows below then glide up.
+   *  The animation is only for the eye: nothing waits on it, and under reduced motion the row goes at once. */
+  const [leaving, setLeaving] = useState<{ id: number; ok: boolean } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const tops = useRef<Map<number, number> | null>(null);
+  function decided(id: number, ok: boolean) {
     const visible = shown.filter((i) => i.id !== id);
     const at = shown.findIndex((i) => i.id === id);
     const next = visible[Math.min(at, visible.length - 1)];
-    setItems(list.filter((i) => i.id !== id));
     select(next?.id);
-    queue.reload();
+    const drop = () => {
+      // where every row is now, so the rows below can glide from there to their new place
+      const m = new Map<number, number>();
+      listRef.current?.querySelectorAll<HTMLElement>("[data-id]").forEach((el) => m.set(Number(el.dataset.id), el.getBoundingClientRect().top));
+      tops.current = m;
+      setItems((list) => (list ?? []).filter((i) => i.id !== id));
+      setLeaving((l) => (l && l.id === id ? null : l));
+      queue.reload();
+    };
+    if (reducedMotion()) drop();
+    else { setLeaving({ id, ok }); window.setTimeout(drop, LEAVE_MS); }
   }
+  useLayoutEffect(() => {
+    const before = tops.current;
+    tops.current = null;
+    if (!before || reducedMotion()) return;
+    listRef.current?.querySelectorAll<HTMLElement>("[data-id]").forEach((el) => {
+      const was = before.get(Number(el.dataset.id));
+      const dy = was == null ? 0 : was - el.getBoundingClientRect().top;
+      if (dy) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" });
+    });
+  }, [items]);
 
   async function openOriginal() {
     if (!current) return;
@@ -95,6 +121,9 @@ export default function Review({ openId }: { openId?: number }) {
   const loading = queue.loading && !items;
   const empty = !loading && items !== null && items.length === 0;
   const current = run && run.id === selected ? run : null;
+  // the decision panel settles in the first time it appears on this visit, not on every invoice after that
+  const firstPanel = useRef(true);
+  useEffect(() => { if (current) firstPanel.current = false; }, [current]);
   const FILTERS: [Filter, string][] = [["all", t("All")], ["risk", t("High risk")], ["big", t("High value")]];
 
   if (empty) {
@@ -132,9 +161,11 @@ export default function Review({ openId }: { openId?: number }) {
         </div>
         <Err msg={queue.error} />
         {/* A plain list of buttons: Tab moves through it, j and k step through the queue. aria-current marks the open one. */}
-        <ul className="rv-ql" aria-label={t("Invoices waiting for review")}>
+        <ul className="rv-ql" ref={listRef} aria-label={t("Invoices waiting for review")}>
           {shown.map((i) => (
-            <li key={i.id}><button className="rv-qi" aria-current={i.id === selected ? "true" : undefined} onClick={() => select(i.id)}>
+            <li key={i.id} data-id={i.id} className={leaving?.id === i.id ? "out" : undefined}><button className="rv-qi" aria-current={i.id === selected ? "true" : undefined}
+              disabled={leaving?.id === i.id} onClick={() => select(i.id)}>
+              {leaving?.id === i.id && leaving.ok && <span className="rv-done" aria-hidden="true"><Icon name="check" size={16} /></span>}
               <span className="r1">
                 <span className="nm" dir="auto">{i.seller || i.filename}</span>
                 <bdi dir="ltr" className="amt"><span className="num">{money(i.total)}</span>{i.currency && <small> {i.currency}</small>}</bdi>
@@ -173,7 +204,7 @@ export default function Review({ openId }: { openId?: number }) {
       </section>
 
       {current ? (
-        <ReviewPanel key={current.id} run={current} pos={pos} total={shown.length} onStep={step} onDone={() => decided(current.id)}
+        <ReviewPanel key={current.id} settle={firstPanel.current} run={current} pos={pos} total={shown.length} onStep={step} onDone={(r) => decided(current.id, r.status.startsWith("approved"))}
           onRun={(r) => setRun((now) => (now && now.id === r.id ? r : now))} point={{ loc: located, mark, onShow: setMark }} />
       ) : <aside className="rv-panel" aria-busy="true" />}
     </div>

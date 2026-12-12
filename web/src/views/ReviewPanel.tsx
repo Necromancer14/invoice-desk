@@ -91,9 +91,12 @@ export function CheckRows({ run, point }: { run: Run; point?: Pointing }) {
 
 /** The right-hand panel of the review screen: the decision at the top, then the tabs.
  *  It owns the field edits and the note, so a correction made in Fields goes with Approve or Reject. */
-export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, point }: {
+export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, point, settle = false }: {
   run: Run; pos: number; total: number; onStep: (d: number) => void; onDone: (r: Run) => void; onRun: (r: Run) => void; point?: Pointing;
+  settle?: boolean;
 }) {
+  // kept for the life of this panel, so a later render cannot cut the settle animation short
+  const [settling] = useState(settle);
   const { t, lang, role, toast, refreshCounts } = useApp();
   const base = run.extracted ?? ({} as Fields);
   const f = run.final_fields ?? run.extracted ?? ({} as Fields);
@@ -148,7 +151,7 @@ export default function ReviewPanel({ run, pos, total, onStep, onDone, onRun, po
   const TAB_LABEL: Record<Tab, string> = { checks: t("Checks"), copilot: t("Copilot"), fields: t("Fields"), timeline: t("Timeline") };
 
   return (
-    <aside className="rv-panel" aria-label={t("Decision and details")}>
+    <aside className={`rv-panel${settling ? " settle" : ""}`} aria-label={t("Decision and details")}>
       <section className="rv-decide" aria-label={t("Decision")}>
         <div className="rv-row1">
           <span className={`rv-status st-${run.status}`}><span className="dot" aria-hidden="true" />{t(STATUS_LABEL[run.status])}</span>

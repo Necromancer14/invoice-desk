@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import type { QueueItem } from "./types";
 import { money, useApp } from "./common";
@@ -51,7 +51,9 @@ export function CommandBar({ open, setOpen, pages, actions }: {
     return () => window.removeEventListener("keydown", h, true);
   }, [setOpen, pages, go]);
 
-  useEffect(() => {
+  // a layout effect, so focus moves and the old search is cleared in the same step as opening and closing: with a
+  // deferred effect a quick Ctrl+K could reopen the bar before the last search was cleared
+  useLayoutEffect(() => {
     if (!open) return;
     opener.current = document.activeElement as HTMLElement | null;
     input.current?.focus();

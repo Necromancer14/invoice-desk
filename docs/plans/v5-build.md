@@ -62,6 +62,10 @@ offsets, PDF boxes against a generated PDF, textless PDF and image), and the end
 
 ## Area 5: motion
 
+Built. The decided row's slide waits 320 ms after the server has answered; under reduced motion the row goes at
+once. The command bar now clears its search in a layout effect (a quick Ctrl+K could reopen it before a deferred
+clear ran).
+
 Panel settles in once; the high-risk check pulses once (opacity); Show on invoice draws the gold ring; approved row
 shows a short check mark, slides out, the rows below glide up (transform, measured first). Approve and Reject save
 immediately as today: no Undo, nothing held in the browser. All of it off under reduced motion, highlight still shown.

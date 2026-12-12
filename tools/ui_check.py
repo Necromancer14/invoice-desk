@@ -104,6 +104,11 @@ def review_badge(page: Page) -> None:
     page.unroute("**/api/stats")
 
 
+def settled(page: Page) -> None:
+    """Wait until the review panes have finished settling in, so their positions can be measured."""
+    page.wait_for_function("!document.getAnimations().some(a => a.animationName === 'settle' && a.playState === 'running')", timeout=5000)
+
+
 def review_layout(page: Page) -> None:
     """Review: three panes side by side in reading order (mirrored in Arabic), a page that does not scroll, the verdict
     from the most important failed check, the decision on screen, failed checks first, filter chips, tabs that follow
@@ -113,6 +118,7 @@ def review_layout(page: Page) -> None:
     for lang in ("en", "ar"):
         page.evaluate(f"localStorage.setItem('id-lang', '{lang}'); location.hash = '#/review'; location.reload()")
         page.wait_for_selector(".rv-ck")
+        settled(page)
         box = page.evaluate("""() => ['.rv-q', '.rv-doc', '.rv-panel'].map(s => { const r = document.querySelector(s).getBoundingClientRect();
             return [Math.round(r.left), Math.round(r.right), Math.round(r.top)]; })""")
         (ql, qr_, qt), (dl, dr, dt), (pl, pr, pt) = box
@@ -482,6 +488,56 @@ def click_to_highlight(page: Page) -> None:
     page.locator(".rv-verdict .rv-show .btn").click()
     check("highlight: the reason is in Arabic", page.locator(".rv-show [role=status]").inner_text() == "لم يُعثر عليه في الفاتورة")
     page.evaluate("localStorage.setItem('id-lang', 'en')")
+
+
+def review_motion(page: Page) -> None:
+    """The review screen's motion: the panes settle in, a high-risk check pulses once, the ring draws itself, and an
+    approved row shows a check mark and slides out after the decision is saved. Under reduced motion none of it
+    moves, the ring is still shown, and the row goes at once."""
+    sign_in(page)
+    load_samples(page, ["inv-090.pdf", "inv-092.pdf", "inv-084.xml", "inv-089.txt"])
+    page.evaluate("location.hash = '#/review'; location.reload()")
+    page.wait_for_selector(".rv-panel.settle")
+    names = page.evaluate("""() => ['.rv-q', '.rv-doc', '.rv-panel'].map(s => getComputedStyle(document.querySelector(s)).animationName)""")
+    check("motion: the three panes settle in", names == ["settle"] * 3, str(names))
+    pulse = page.evaluate("""() => { const e = document.querySelector('.rv-ck.high .rv-sev'); if (!e) return null;
+        const s = getComputedStyle(e, '::after'); return [s.animationName, s.animationIterationCount]; }""")
+    check("motion: the high-risk check pulses once", pulse == ["pulse-once", "1"], str(pulse))
+    page.locator(".rv-verdict .rv-show .btn").click()
+    drawn = page.locator(".rv-doc .hl").first.evaluate("e => e.getAnimations().map(a => a.animationName)")
+    check("motion: the ring draws itself", "hl-draw" in drawn, str(drawn))
+    # the panel shown for the next invoice does not settle again
+    page.keyboard.press("j")
+    page.wait_for_timeout(600)
+    check("motion: the panel settles only the first time", page.locator(".rv-panel.settle").count() == 0)
+
+    # approve: saved first, then the row shows a check mark and slides out
+    posted: list[float] = []
+    page.on("request", lambda r: posted.append(1) if r.method == "POST" and r.url.endswith("/review") else None)
+    before = page.locator(".rv-qi").count()
+    page.locator(".rv-decide .btn.approve").click()
+    out = page.locator(".rv-ql li.out")
+    expect(out).to_have_count(1, timeout=3000)
+    check("motion: the decision was sent before the row left", len(posted) == 1)
+    check("motion: an approved row shows a check mark", out.locator(".rv-done").count() == 1)
+    expect(out).to_have_count(0, timeout=3000)
+    check("motion: the row is gone after sliding out", page.locator(".rv-qi").count() == before - 1)
+
+    # reduced motion: the ring is still there, nothing animates, the next approval removes the row at once
+    page.evaluate("localStorage.setItem('id-motion', 'reduce'); location.reload()")
+    page.wait_for_selector(".rv-verdict")
+    names = page.evaluate("""() => ['.rv-q', '.rv-doc', '.rv-panel'].map(s => getComputedStyle(document.querySelector(s)).animationName)""")
+    check("reduced motion: the panes do not move", all(n == "none" for n in names), str(names))
+    shows = page.locator(".rv-show .btn")
+    if shows.count():
+        shows.first.click()
+        hl = page.locator(".rv-doc .hl, .rv-show [role=status]").first
+        expect(hl).to_be_visible()
+    before = page.locator(".rv-qi").count()
+    page.locator(".rv-decide .btn.approve").click()
+    page.wait_for_function(f"document.querySelectorAll('.rv-qi').length === {before - 1}", timeout=3000)
+    check("reduced motion: the row goes without sliding", page.locator(".rv-ql li.out").count() == 0)
+    page.evaluate("localStorage.removeItem('id-motion')")
 
 
 def vendors_and_risk(page: Page) -> None:
@@ -858,7 +914,7 @@ def app_layout(page: Page) -> None:
 
 
 CHECKS = [ambient_light, hover_motion, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
-          vendors_and_risk, click_to_highlight, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
+          vendors_and_risk, click_to_highlight, review_motion, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":
     with sync_playwright() as pw:

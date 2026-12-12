@@ -50,6 +50,8 @@ def test_command_bar_is_an_accessible_dialog_with_a_combobox():
 def test_command_bar_opens_empty_and_toggles_from_the_live_state():
     # cleared when it closes: clearing on open loses the race with keys typed the moment it opens
     assert re.search(r'return \(\) => \{ setQ\(""\); setAt\(0\);', CMDK)
+    # in a layout effect, so the clearing happens in the same step as closing, not a moment later
+    assert re.search(r"useLayoutEffect\(\(\) => \{\s*if \(!open\) return;", CMDK)
     # the key handler reads a ref, so Ctrl+K straight after Escape does not toggle from a stale value
     assert "const open = isOpen.current;" in CMDK
 
@@ -106,6 +108,24 @@ def test_review_light_sits_on_the_ground_not_behind_the_panes():
     assert ".amb.calm .e1 { inset-inline-start:" in CSS and "@keyframes amb-v" in CSS
     assert "opacity: calc(var(--amb-alpha) * .6)" in CSS
     assert re.search(r"\.rv > \* \{[^}]*position: relative; z-index: 1;", CSS)
+
+
+def test_review_motion_follows_the_decision_and_respects_reduced_motion():
+    # the row leaves only after the server has saved the decision (onDone runs after the POST)
+    assert re.search(r"await api<Run>\(`/runs/\$\{run\.id\}/review`.*?onDone\(out\)", PANEL, re.S)
+    # a person's approval is stored as approved_human
+    assert 'onDone={(r) => decided(current.id, r.status.startsWith("approved"))}' in REVIEW
+    # the script's wait and the CSS animation last as long as each other
+    ms = re.search(r"const LEAVE_MS = (\d+);", REVIEW).group(1)
+    assert re.search(rf"\.rv-ql li\.out \{{ animation: leave {ms}ms", CSS)
+    # under reduced motion the row goes at once and nothing glides (Web Animations are not stopped by the CSS rule)
+    assert "if (reducedMotion()) drop();" in REVIEW and "if (!before || reducedMotion()) return;" in REVIEW
+    # the high-risk pulse runs once, and the panel settles only on its first appearance
+    pulse = re.search(r"\.rv-ck\.high\.st-fail \.rv-sev::after \{[^}]*\}", CSS).group(0)
+    assert "infinite" not in pulse
+    assert "const [settling] = useState(settle);" in PANEL and "firstPanel.current = false" in REVIEW
+    # the global reduced-motion switch covers all of it
+    assert ':root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }' in CSS
 
 
 def test_mobile_has_a_top_bar_a_bottom_bar_and_a_sheet_between_them():

@@ -590,7 +590,7 @@ th[aria-sort] { color: var(--ink); }
 .rv-decide { display: grid; gap: 12px; margin: 10px 10px 4px; padding: 14px 14px 12px; border-radius: 13px; background: var(--decide-tint); box-shadow: inset 0 0 0 1px var(--brand-line); }
 .rv-row1 { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-sm); }
 .rv-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
-.rv-status .dot { color: var(--warn-solid); } .rv-status.st-approved .dot { color: var(--ok-solid); } .rv-status.st-rejected .dot { color: var(--bad-solid); }
+.rv-status .dot { color: var(--warn-solid); } .rv-status:is(.st-approved, .st-approved_human) .dot { color: var(--ok-solid); } .rv-status:is(.st-rejected, .st-rejected_human) .dot { color: var(--bad-solid); }
 .rv-seller { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rv-pos { margin-inline-start: auto; display: flex; align-items: center; gap: 2px; flex: none; }
 .rv-verdict { padding: 10px 12px; border-radius: 12px; background: var(--warn-bg); }
@@ -819,6 +819,27 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
 :root[dir="rtl"] .switch[aria-checked="true"]::after { transform: translateX(-18px); }
 .switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .setting-row .grow > span { display: block; }
+
+/* review motion. The panes settle in once per visit; a high-risk check pulses once; the ring draws itself onto the
+   value; a decided row shows a check mark (approved) and slides out, then the rows below glide up (done in script).
+   The decision itself is saved first: none of this holds it back. */
+@keyframes settle { from { opacity: 0; transform: translateY(10px); } }
+.rv-q { animation: settle 460ms var(--ease) both; }
+.rv-doc { animation: settle 460ms 70ms var(--ease) both; }
+.rv-panel.settle { animation: settle 460ms 140ms var(--ease) both; }
+.rv-sev { position: relative; }
+.rv-ck.high.st-fail .rv-sev::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--risk); opacity: 0;
+  animation: pulse-once 1300ms 500ms ease-out both; }
+@keyframes pulse-once { 0% { opacity: .55; transform: scale(1); } 100% { opacity: 0; transform: scale(3.2); } }
+@keyframes hl-draw { from { box-shadow: 0 0 0 14px color-mix(in srgb, var(--hl) 0%, transparent); background-color: transparent; } }
+.hl { animation: hl-draw 520ms var(--ease) both; }
+.hl[data-label]::after { animation: fade-in 260ms 220ms both; }
+@keyframes leave { 0%, 40% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(var(--leave-x)); } }
+:root { --leave-x: -28px; } :root[dir="rtl"] { --leave-x: 28px; }
+.rv-ql li.out { animation: leave 320ms ease-in both; pointer-events: none; }
+.rv-qi { position: relative; }
+.rv-done { position: absolute; inset-inline-end: 10px; top: 50%; display: grid; place-items: center; width: 26px; height: 26px; margin-top: -13px;
+  border-radius: 50%; background: var(--ok-solid); color: var(--on-ok); box-shadow: 0 0 0 4px var(--surface); animation: pop-in 180ms var(--ease) both; }
 
 /* reduced motion: the device setting or the Settings switch. Nothing drifts, shimmers, counts, slides or lifts */
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }
