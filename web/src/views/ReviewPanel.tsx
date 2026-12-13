@@ -5,7 +5,7 @@ import { Err, FIELD_LABEL, STATUS_LABEL, can, day, money, num, pct, tk, useApp }
 import { Icon } from "../icons";
 import { typing } from "../CommandBar";
 import { failedFirst, verdict } from "../verdict";
-import { EDIT_FIELDS, Evidence, QrValues, VAT_CATEGORY, Why } from "./RunDetail";
+import { EDIT_FIELDS, Evidence, QrValues, VAT_CATEGORY, Why, partLabel } from "./RunDetail";
 import Copilot from "./Copilot";
 
 type Tab = "document" | "checks" | "copilot" | "fields" | "timeline";
@@ -13,7 +13,7 @@ const TABS: Tab[] = ["checks", "copilot", "fields", "timeline"];
 /** Phones: the original is a tab too, and the panel keeps the three a reviewer needs to decide. */
 const PHONE_TABS: Tab[] = ["document", "checks", "copilot"];
 
-/** Why nothing is marked on the original, when locate has no spot for the field. */
+/** Why a part of a check could not be placed on the original (shown as the hover text of the quiet note). */
 const NOT_LOCATED: Record<string, string> = {
   image: tk("Not located on this image"), no_text: tk("Not located on this image"),
   not_found: tk("Not found on the invoice"), ambiguous: tk("Printed in more than one place, so not marked"),
@@ -21,30 +21,34 @@ const NOT_LOCATED: Record<string, string> = {
 
 export interface Pointing { loc: Located | null; mark: Mark | null; onShow: (m: Mark | null) => void }
 
-/** "Show on invoice" for a check that is about one field: marks the field on the original, or says why it cannot.
- *  Shown only once locate has answered and the check maps to a field. */
+/** "Show on invoice" for a check that is about something printed. The button is there only when locate found something to
+ *  mark (once, when the invoice opened). A check that is about something printed but has nothing to mark says so quietly,
+ *  with no button; a check that is not about anything printed (required fields, confidence) shows nothing. Pressing the
+ *  button marks every place found; a part that was not found is named beside it. */
 function ShowOn({ check, from, p }: { check: string; from: string; p?: Pointing }) {
   const { t } = useApp();
-  const field = p?.loc?.checks[check];
-  const spot = field ? p?.loc?.fields[field] : undefined;
-  if (!p || !field || !spot) return null;
+  const c = p?.loc?.checks[check];
+  if (!p || !c) return null;
+  if (!c.targets.length) {
+    const why = c.missing[0] ? t(NOT_LOCATED[c.missing[0].reason] ?? NOT_LOCATED.not_found) : undefined;
+    return <span className="rv-show"><span className="muted small rv-quiet" title={why}>{t("Not shown on this document")}</span></span>;
+  }
   const on = p.mark?.check === check;
   return (
     <span className="rv-show">
-      <button className="btn ghost small" aria-pressed={on} onClick={() => p.onShow(on ? null : { field, check, from })}>
+      <button className="btn ghost small" aria-pressed={on} onClick={() => p.onShow(on ? null : { check, from })}>
         <Icon name="locate" size={15} />{t("Show on invoice")}
       </button>
-      {/* the reason appears once, beside the button that was pressed */}
-      {on && p.mark?.from === from && "reason" in spot && <span className="muted small" role="status">{t(NOT_LOCATED[spot.reason])}</span>}
+      {/* what was not found appears once, beside the button that was pressed */}
+      {on && p.mark?.from === from && c.missing.length > 0 && (
+        <span className="muted small" role="status">{t("Not found on the document: {parts}", { parts: c.missing.map((m) => partLabel(t, m.part)).join(", ") })}</span>
+      )}
     </span>
   );
 }
 
-/** True when the check's field is drawn on the original right now. */
-const drawn = (check: string, p?: Pointing) => {
-  const f = p?.mark?.check === check ? p.loc?.fields[p.mark.field] : undefined;
-  return !!f && !("reason" in f);
-};
+/** True when the check's places are drawn on the original right now. */
+const drawn = (check: string, p?: Pointing) => p?.mark?.check === check && !!p.loc?.checks[check]?.targets.length;
 
 /** The checks as rows: failed first (high risk, then would reject, then review), then those that could not run;
  *  passed checks fold behind one line. */

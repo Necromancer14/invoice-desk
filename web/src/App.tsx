@@ -4,6 +4,7 @@ import { AppCtx, Err, makeT, setFormatLang, tk } from "./common";
 import { Ambient, reduceMotionChosen, setReduceMotion, useMotionSetup } from "./motion";
 import { CommandBar, type Page } from "./CommandBar";
 import { Icon } from "./icons";
+import { RISK_QUERY, buildHash, parseHash } from "./route";
 import type { Role, Stats } from "./types";
 import type { Lang } from "./i18n";
 import Dashboard from "./views/Dashboard";
@@ -41,10 +42,8 @@ const LogoMark = ({ size = 28 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{ flex: "none" }}><rect width="32" height="32" rx="7" fill="var(--brand)" /><path d="M9 7.5h10l4.5 4.5v12.5H9z" fill="none" stroke="var(--on-brand)" strokeWidth="2" strokeLinejoin="round" /><path d="M13 17.5l3 3 5-6" fill="none" stroke="var(--on-brand)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 
-function parseHash(): { tab: string; arg?: string } {
-  const [tab, arg] = location.hash.replace(/^#\/?/, "").split("/");
-  return { tab: TABS.some((t) => t.id === tab) ? tab : "dashboard", arg };
-}
+const PAGE_IDS = TABS.map((x) => x.id);
+const currentRoute = () => parseHash(location.hash, PAGE_IDS);
 
 type T = (s: string, vars?: Record<string, string | number>) => string;
 
@@ -139,7 +138,7 @@ export default function App() {
   const [name, setName] = useState("");
   const [theme, setThemeState] = useState(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   const [lang, setLangState] = useState<Lang>((document.documentElement.lang as Lang) || "en");
-  const [route, setRoute] = useState(parseHash());
+  const [route, setRoute] = useState(currentRoute);
   const [open, setOpen] = useState(false);
   const [cmdk, setCmdk] = useState(false);
   const [queue, setQueue] = useState(0);
@@ -161,7 +160,7 @@ export default function App() {
     if (!session.token) { setChecked(true); return; }
     api<{ name: string; role: Role }>("/auth/me").then((m) => { setRole(m.role); setName(m.name); }).catch(() => {}).finally(() => setChecked(true));
   }, [health]);
-  useEffect(() => { const h = () => { setRoute(parseHash()); setOpen(false); }; window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
+  useEffect(() => { const h = () => { setRoute(currentRoute()); setOpen(false); }; window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
 
   // The review badge. A decision lowers it at once (change = -1) and the server's count follows. Only the newest
   // answer counts, so a slow reply from before the decision cannot put the old number back. While invoices are
@@ -182,7 +181,7 @@ export default function App() {
   useEffect(() => { if (role) { refreshCounts(); const id = setInterval(() => refreshCounts(), 8000); return () => { clearInterval(id); window.clearTimeout(countPoll.current); }; } }, [role, refreshCounts]);
   useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 4000); return () => clearTimeout(id); }, [toastMsg]);
 
-  const go = useCallback((tab: string, arg?: string) => { location.hash = `#/${tab}${arg ? "/" + arg : ""}`; }, []);
+  const go = useCallback((tab: string, arg?: string, query?: string) => { location.hash = buildHash(tab, arg, query); }, []);
   const t = useMemo(() => { setFormatLang(lang); return makeT(lang); }, [lang]);
   const ctx = useMemo(() => ({ t, lang, role: role ?? "viewer", name, toast: (msg: string, kind: "ok" | "err" = "ok") => setToastMsg({ msg, kind }), refreshCounts, setQueueCount, go }), [t, lang, role, name, refreshCounts, setQueueCount, go]);
 
@@ -194,7 +193,7 @@ export default function App() {
     switch (route.tab) {
       case "intake": return <Intake />;
       case "runs": return <Runs openId={route.arg ? Number(route.arg) : undefined} />;
-      case "review": return <Review openId={route.arg ? Number(route.arg) : undefined} />;
+      case "review": return <Review openId={route.arg ? Number(route.arg) : undefined} risk={route.risk} />;
       case "rules": return <Rules />;
       case "vendors": return <Vendors />;
       case "evaluation": return <Evaluation />;
@@ -220,6 +219,7 @@ export default function App() {
   );
   const actions = [
     { id: "upload", label: tk("Upload invoices"), icon: "upload" as const, run: () => go("intake") },
+    { id: "risk", label: tk("Review high-risk invoices"), icon: "review" as const, run: () => go("review", undefined, RISK_QUERY) },
     { id: "lang", label: lang === "en" ? tk("Switch to Arabic") : tk("Switch to English"), icon: "globe" as const, run: () => setLang(lang === "en" ? "ar" : "en") },
     { id: "theme", label: theme === "dark" ? tk("Light mode") : tk("Dark mode"), icon: theme === "dark" ? "sun" as const : "moon" as const, run: () => setTheme(theme === "dark" ? "light" : "dark") },
     { id: "motion", label: reduceMotionChosen() ? tk("Allow motion") : tk("Reduce motion"), icon: "motion" as const, run: () => setReduceMotion(!reduceMotionChosen()) },

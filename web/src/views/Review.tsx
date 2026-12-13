@@ -5,6 +5,7 @@ import { Err, ago, money, tk, useApp, useLoad } from "../common";
 import { Icon } from "../icons";
 import { typing } from "../CommandBar";
 import { reducedMotion } from "../motion";
+import { RISK_QUERY, queueView } from "../route";
 import { Document } from "./RunDetail";
 import ReviewPanel from "./ReviewPanel";
 
@@ -30,7 +31,7 @@ function usePhone() {
 
 /** Review: three panes on the page background. The queue, the original, and the decision with its tabs.
  *  The page itself does not scroll; each pane does. The URL is #/review/<id>. */
-export default function Review({ openId }: { openId?: number }) {
+export default function Review({ openId, risk = false }: { openId?: number; risk?: boolean }) {
   const { t, go, setQueueCount } = useApp();
   const queue = useLoad(() => api<QueueItem[]>("/review/queue"), []);
   const [items, setItems] = useState<QueueItem[] | null>(null);
@@ -41,19 +42,26 @@ export default function Review({ openId }: { openId?: number }) {
   // New uploads land in the queue while someone is reviewing, so refresh it now and then.
   useEffect(() => { const id = setInterval(queue.reload, 10000); return () => clearInterval(id); }, [queue.reload]);
 
+  // #/review?risk=high: only the high-risk invoices, the riskiest first. The filter is in the address, so it survives a
+  // refresh and the Back button; the chip at the top of the queue removes it.
+  const pool = useMemo(() => queueView(items ?? [], risk), [items, risk]);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return (items ?? []).filter((i) => (filter === "risk" ? i.high_risk : filter === "big" ? i.high_value : true)
+    return pool.filter((i) => (filter === "risk" ? i.high_risk : filter === "big" ? i.high_value : true)
       && (!s || [i.seller, i.invoice_number, i.filename, String(i.id)].some((v) => v?.toLowerCase().includes(s))));
-  }, [items, q, filter]);
-  const count = (f: Filter) => (items ?? []).filter((i) => (f === "risk" ? i.high_risk : f === "big" ? i.high_value : true)).length;
+  }, [pool, q, filter]);
+  const count = (f: Filter) => pool.filter((i) => (f === "risk" ? i.high_risk : f === "big" ? i.high_value : true)).length;
 
   // The URL is the source of truth, but the hashchange event arrives a moment after we set it,
   // so the choice is mirrored in state to avoid a render that briefly falls back to the first item.
   const [sel, setSel] = useState<number | undefined>(openId);
   useEffect(() => setSel(openId), [openId]);
-  const inQueue = sel != null && !!items?.some((i) => i.id === sel);
+  const inQueue = sel != null && pool.some((i) => i.id === sel);
+  const gone = sel != null && !!items && !items.some((i) => i.id === sel);   // decided, or never waiting
   const selected = inQueue ? sel : shown[0]?.id;
+  const query = risk ? RISK_QUERY : undefined;
+  /** Take the filter off; the invoice that is open stays open. */
+  const clearRisk = () => go("review", selected != null ? String(selected) : undefined);
   const pos = shown.findIndex((i) => i.id === selected);
   // phones: the queue is a drawer; choosing an invoice closes it, Escape closes it and focus goes back to its button
   const phone = usePhone();
@@ -69,7 +77,7 @@ export default function Review({ openId }: { openId?: number }) {
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [qOpen]);
-  const select = (id: number | undefined) => { setSel(id); setQOpen(false); if (id == null) go("review"); else go("review", String(id)); };
+  const select = (id: number | undefined) => { setSel(id); setQOpen(false); go("review", id == null ? undefined : String(id), query); };
   const step = (d: number) => { const n = shown[pos + d]; if (n) select(n.id); };
 
   // Load the selected run. Answers for an earlier selection are dropped so a slow reply cannot overwrite a newer one.
@@ -180,7 +188,7 @@ export default function Review({ openId }: { openId?: number }) {
         </>}
       </div>
       <div className="rv-docscroll">
-        {sel != null && items && !inQueue && (
+        {gone && (
           <div className="notice warn">
             {t("Invoice #{id} is no longer waiting for review.", { id: sel })}{" "}
             <button className="btn small" onClick={() => go("runs", String(sel))}>{t("Open it in Runs")}</button>
@@ -211,6 +219,13 @@ export default function Review({ openId }: { openId?: number }) {
       {phone && qOpen && <div className="rvm-scrim" onClick={() => closeQueue(false)} aria-hidden="true" />}
       <section id="rv-queue" ref={drawer} className={phone && qOpen ? "rv-q open" : "rv-q"} aria-label={t("Invoices waiting for review")}>
         <div className="rv-qhead">
+          {risk && (
+            <div className="rv-applied">
+              <button className="chip rv-clear" onClick={clearRisk} aria-label={t("Remove the filter: High risk only")}>
+                <span className="dot" aria-hidden="true" />{t("High risk only")}<Icon name="x" size={13} />
+              </button>
+            </div>
+          )}
           <div className="rv-qtitle"><b>{t("Waiting")}</b><span className="num muted">{items?.length ?? ""}</span></div>
           <label className="rv-search"><Icon name="search" size={15} />
             <input type="search" placeholder={t("Search the queue")} aria-label={t("Search the queue")} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -240,7 +255,7 @@ export default function Review({ openId }: { openId?: number }) {
               </span>
             </button></li>
           ))}
-          {items && shown.length === 0 && <li className="muted small rv-none">{t("Nothing matches the search.")}</li>}
+          {items && shown.length === 0 && <li className="muted small rv-none">{risk && pool.length === 0 ? t("No invoice waiting for review is high risk.") : t("Nothing matches the search.")}</li>}
         </ul>
       </section>
 

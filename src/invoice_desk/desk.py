@@ -1086,7 +1086,9 @@ class Desk:
         A fresh load (no uploads yet) checks them with the default rules, so the rules go back to version 1 first."""
         if not self.db.one("SELECT id FROM runs WHERE source='upload' LIMIT 1"):
             self._restore_default_rules()
-        ids = [self.submit(p["file"], read(p["file"]), None, actor, "rules", None, source="upload", defer=True) for p in plan]
+        # a plan item may carry its own file (the generated history); the rest are read by name
+        ids = [self.submit(p["file"], p["blob"] if p.get("blob") is not None else read(p["file"]), None, actor, "rules", None,
+                           source="upload", defer=True) for p in plan]
 
         def work() -> None:
             for rid, p in zip(ids, plan):

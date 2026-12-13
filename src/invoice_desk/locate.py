@@ -4,14 +4,19 @@ Only places that can be shown to hold the value are returned, never a guess:
 - text invoices: character offsets (UTF-16, as the browser counts them) of the value in the file's text;
 - PDFs with a text layer: the boxes of the value's characters on its page, as fractions of the page (top-left origin);
 - UBL XML: the field's anchor in the portal's invoice view, when the XML holds that element;
-- photos and PDFs without text: nothing, with the reason.
+- photos and PDFs without text: nothing, with the reason;
+- the QR code itself, in a PDF or an image file: its place as drawn on the page (read from the PDF, or measured by the QR
+  reader on an image), so a QR check can show the code and the printed value it disagrees with.
 A value is taken after its label on a line (English or Arabic), or without a label only when it occurs exactly once.
-Numbers, dates, VAT numbers and IBANs are matched as whole tokens, with or without spaces, in Western or Arabic digits.
+Amounts are matched by value, not by spelling: with or without thousands separators, trailing zeros, currency text next to
+them, in Western or Arabic digits. Dates, VAT numbers and IBANs are matched as whole tokens, with or without spaces.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import date
+from functools import lru_cache
 
 from .textnorm import parse_date
 
@@ -72,13 +77,27 @@ def normalise(text: str) -> str:
 
 
 def _num(s: str) -> float | None:
+    """A printed number as a float: thousands separators (comma, no-break or thin space, a space) are dropped, and in the
+    European form 12.420,66 the comma is the decimal mark."""
+    s = s.replace("−", "-").strip()
     try:
-        return float(s.replace(",", "").replace(" ", ""))
+        if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+,\d{1,2}", s):
+            s = s.replace(".", "").replace(",", ".")
+        return float(re.sub(r"[,    ]", "", s))
     except ValueError:
         return None
 
 
-_NUMBER = re.compile(r"(?<![\w.,])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w,]|\.\d)|(?<![\w.,])-?\d+(?:\.\d+)?(?![\w,]|\.\d)")
+# A printed amount, in Western or Arabic digits (normalised before this), however it is written: with or without
+# thousands separators (comma, no-break or thin space, European 12.420,66), with any number of decimals (trailing zeros),
+# and with currency text touching it (SAR12,420.66, 12,420.66SAR, ١٢٬٤٢٠٫٦٦ر.س). It is not a piece of something longer: not
+# inside an id or a date (ACM-2026-0001, 2026-11-05), a longer number or a percentage.
+_BEFORE = r"(?:(?<![\w.,/\-])|(?<=SAR)|(?<=USD)|(?<=EUR)|(?<=AED)|(?<=SR)|(?<=ر\.س)|(?<=[﷼$€]))"
+_AFTER = r"(?![\d%]|[.,]\d|[/\-]\d)(?=(?:SAR|USD|EUR|AED|SR)\b|ر\.س|[﷼$€]|(?!\w))"
+_NUMBER = re.compile(rf"{_BEFORE}(?P<sign>[-−])?(?P<n>\d{{1,3}}(?:[,   ]\d{{3}})+(?:\.\d+)?|\d{{1,3}}(?:\.\d{{3}})+,\d{{1,2}}|\d+(?:\.\d+)?){_AFTER}")
+# a plain space as the thousands separator ("12 420.66") is also how a table separates columns ("12 432.91"), so it is only
+# read that way when nothing else matched
+_SPACED = re.compile(rf"{_BEFORE}(?P<sign>[-−])?(?P<n>\d{{1,3}}(?: \d{{3}})+(?:\.\d+)?){_AFTER}")
 _DATE = re.compile(r"(?<![\w/.-])(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?![\w/.-])|(?<![\w/.-])(\d{1,2})([-/.])(\d{1,2})\6(\d{4})(?![\w/.-])")
 
 
@@ -105,8 +124,12 @@ def candidates(field: str, value, text: str) -> list[tuple[int, int]]:
             want = float(value)
         except (TypeError, ValueError):
             return []
-        return [m.span() for m in _NUMBER.finditer(text) if (v := _num(m.group())) is not None and abs(abs(v) - abs(want)) < 0.005
-                and (want < 0) <= m.group().startswith("-")]
+
+        def same(m: re.Match) -> bool:
+            v = _num(m.group("n"))
+            return v is not None and abs(v - abs(want)) < 0.005 and (want < 0) == bool(m.group("sign"))
+        hits = [m for m in _NUMBER.finditer(text) if same(m)] or [m for m in _SPACED.finditer(text) if same(m)]
+        return [(m.start("sign") if m.group("sign") else m.start("n"), m.end("n")) for m in hits]
     if field in DATES:
         want = parse_date(value)   # ISO
         return [m.span() for m in _DATE.finditer(text) if (d := _date_of(m)) and d.isoformat() == want] if want else []
@@ -146,10 +169,20 @@ def _label_score(field: str, text: str, start: int) -> int:
 _LABEL_REST = re.compile(r"[^\w]*(?:(?:(?:no|number|vat|sar|usd|eur|aed)\b|\d+(?:\.\d+)?%?)[^\w]*)*")
 
 
+def _usable(field: str, text: str, span: tuple[int, int]) -> int | None:
+    """The label score of a candidate, or None when it should not count: a bare whole number ("500", no separator, no
+    decimals) with no label before it could be a quantity, a day or part of an id, so it is only taken where the line says
+    which field it is."""
+    score = _label_score(field, text, span[0])
+    if score == 0 and field in AMOUNTS and text[span[0]:span[1]].lstrip("-−").isdigit():
+        return None
+    return score
+
+
 def pick(field: str, value, text: str) -> tuple[int, int] | str:
     """The one place the value is printed, or why there is none: "not_found" or "ambiguous"."""
     norm = normalise(text)
-    found = candidates(field, value, norm)
+    found = [span for span in candidates(field, value, norm) if _usable(field, norm, span) is not None]
     if not found:
         return "not_found"
     scored = [(s, span) for span in found if (s := _label_score(field, norm, span[0])) > 0]
@@ -215,7 +248,8 @@ def _pdf_spots(pages: list[dict], fields: dict) -> dict:
         for n, p in enumerate(pages):
             norm = normalise(p["text"])
             for span in candidates(f, value, norm):
-                found.append((_label_score(f, norm, span[0]), n, span))
+                if (score := _usable(f, norm, span)) is not None:
+                    found.append((score, n, span))
         if not found:
             out[f] = {"reason": "not_found"}
             continue
@@ -248,10 +282,52 @@ def _xml_spots(view: dict) -> dict:
     return out
 
 
+QR_IMAGE = "qr_image"   # the part of a check that is the QR code itself, as a picture on the page
+QR_RULES = ("qr_match", "qr_present")
+
+
+@lru_cache(maxsize=32)
+def _qr_boxes(digest: str, content_type: str, blob: bytes) -> tuple:
+    from . import qrscan
+    try:
+        return tuple(qrscan.boxes(blob, content_type))
+    except Exception:  # noqa: BLE001 - an image or PDF that cannot be read has no code to point at
+        return ()
+
+
+def qr_spot(blob: bytes, content_type: str, payload: str | None) -> dict:
+    """Where the QR code is drawn: {page, rects: [box]} from the file itself (see qrscan.boxes), or {reason}. With several
+    codes in the file the one that holds this payload; with one, that one."""
+    found = list(_qr_boxes(hashlib.sha1(blob).hexdigest(), content_type, blob))
+    same = [f for f in found if payload and f["text"] == payload]
+    one = same[0] if same else found[0] if len(found) == 1 else None
+    return {"page": one["page"], "rects": [list(one["box"])]} if one else {"reason": "not_found"}
+
+
+def check_parts(rule: dict, fields: dict, kind: str) -> list[str]:
+    """What a check points at on the original, as parts: field names, and QR_IMAGE for the code as a picture. The QR checks
+    point at the code and, for qr_match, at every printed value it disagrees with (so a wrong total shows the code and the
+    printed total). In a text or XML invoice the code is the printed payload, so the part is the qr_payload field."""
+    qr_part = "qr_payload" if kind in ("text", "xml") else QR_IMAGE
+    if rule.get("type") == "qr_present":
+        return [qr_part]
+    if rule.get("type") == "qr_match":
+        from .rules import qr_differences
+        return [qr_part, *dict.fromkeys(f for f, _ in qr_differences(fields)[1])]
+    if rule.get("type") == "date_order":
+        params = rule.get("params") or {}
+        return [f for f in (params.get("first") or "issue_date", params.get("second") or "due_date") if f in FIELDS]
+    f = check_field(rule)
+    return [f] if f else []
+
+
 def locate(blob: bytes, content_type: str, fields: dict | None, rules: list[dict], ubl_view=None) -> dict:
-    """{kind, pages, fields: {field: spot | {reason}}, checks: {key: field}} for one run."""
+    """One answer for a whole run, so the portal asks once when an invoice opens:
+    {kind, pages, fields: {field: spot | {reason}},
+     checks: {rule key: {field, targets: [{part, spot}], missing: [{part, reason}]}}}.
+    A check's targets are the places on the original it can point at (only real places, never a guess); `missing` are the
+    parts of it that could not be placed, with why. A check with no target has nothing to show."""
     fields = fields or {}
-    checks = {r["key"]: f for r in rules if (f := check_field(r))}
     pages = 0
     if content_type == "text/plain":
         text = blob.decode("utf-8-sig", errors="replace")
@@ -273,6 +349,25 @@ def locate(blob: bytes, content_type: str, fields: dict | None, rules: list[dict
             spots = {f: {"reason": "not_found"} for f in FIELDS}
     else:
         kind, spots = "image", {f: {"reason": "image"} for f in FIELDS}
+    checks = {}
+    qr_here = None   # the code's place, looked for once and only if a check is about it
+    for rule in rules:
+        parts = check_parts(rule, fields, kind)
+        if not parts:
+            continue
+        targets, missing = [], []
+        for part in parts:
+            if part == QR_IMAGE:
+                if qr_here is None:
+                    qr_here = qr_spot(blob, content_type, fields.get("qr_payload"))
+                spot = qr_here
+            else:
+                spot = spots.get(part, {"reason": "not_found"})
+            if "reason" in spot:
+                missing.append(dict(part=part, reason=spot["reason"]))
+            else:
+                targets.append(dict(part=part, spot=spot))
+        checks[rule["key"]] = dict(field=parts[0], targets=targets, missing=missing)
     return dict(kind=kind, pages=pages, fields=spots, checks=checks)
 
 

@@ -107,6 +107,7 @@ class VendorBook:
 
     def __init__(self, vendors: list[dict], aliases: list[dict] = ()):
         self.vendors = sorted(vendors, key=lambda v: v["id"])
+        self._ranked: dict[str, list] = {}
         self._names = []  # (tokens, vendor, what it is, the name as written)
         for v in self.vendors:
             if v.get("name_en"):
@@ -123,13 +124,17 @@ class VendorBook:
 
     def ranked(self, name: str | None) -> list[tuple[float, dict, str, str]]:
         """(score, vendor, matched on, matched name) for every vendor, best first; ties go to the lower id."""
+        key = name or ""
+        if key in self._ranked:   # the four vendor checks of one invoice ask about the same seller; the book never changes
+            return self._ranked[key]
         toks = name_tokens(name)
         best: dict[int, tuple[float, dict, str, str]] = {}
         for vt, v, what, written in self._names:
             s = name_score(toks, vt)
             if v["id"] not in best or s > best[v["id"]][0]:
                 best[v["id"]] = (s, v, what, written)
-        return sorted(best.values(), key=lambda x: (-x[0], x[1]["id"]))
+        self._ranked[key] = sorted(best.values(), key=lambda x: (-x[0], x[1]["id"]))
+        return self._ranked[key]
 
     def match(self, fields: dict, min_score: float = DEFAULT_MIN_SCORE) -> dict:
         """Which vendor the invoice is from, how sure, and why. vendor is None when nothing matches well enough."""

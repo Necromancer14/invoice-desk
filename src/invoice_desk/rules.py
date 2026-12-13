@@ -167,31 +167,40 @@ def r_amount_limit(p, f, ctx):
     return "pass", f"{v:.2f} within limit"
 
 
-def r_qr_match(p, f, ctx):
-    payload = f.get("qr_payload")
-    if not payload:
-        return ("fail", "no QR payload") if p.get("required") else ("skip", "no QR payload")
-    info = qr.inspect(payload)
+def qr_differences(f: dict) -> tuple[list[str], list[tuple[str, str]]]:
+    """How the QR code disagrees with what is printed: (problems with the code itself, [(printed field, sentence)]).
+    The field names are the ones locate.py can point at: seller_vat, issue_date, total, vat_amount, seller_name.
+    Both lists are empty when the code agrees (or there is none to compare)."""
+    info = qr.inspect(f.get("qr_payload"))
     if info["problems"]:  # not base64, cut short, a wrong tag, a missing tag, or lengths that count letters
-        return "fail", "; ".join(info["problems"])
+        return list(info["problems"]), []
     q = info["values"]
-    problems = []
+    out: list[tuple[str, str]] = []
     # compare only what is printed: a field the reader could not find is the required-fields rule's business
     if f.get("seller_vat") and vat_key(q.get("seller_vat")) != vat_key(f.get("seller_vat")):
-        problems.append(f"QR VAT {q.get('seller_vat')} vs printed {f.get('seller_vat')}")
+        out.append(("seller_vat", f"QR VAT {q.get('seller_vat')} vs printed {f.get('seller_vat')}"))
     stamped, printed = _qr_day(q.get("timestamp")), parse_date(f.get("issue_date"))
     if stamped and printed and stamped != printed:
-        problems.append(f"QR date {stamped} vs printed issue date {printed}")
+        out.append(("issue_date", f"QR date {stamped} vs printed issue date {printed}"))
     for key, name in (("total", "total"), ("vat_amount", "vat_amount")):
         a, b = to_number(q.get(key)), _f(f, name)
         if a is not None and b is not None and not _close(a, b, 0.01):
-            problems.append(f"QR {name} {a:.2f} vs printed {b:.2f}")
+            out.append((name, f"QR {name} {a:.2f} vs printed {b:.2f}"))
     sn, qn = (f.get("seller_name") or "").casefold().strip(), q.get("seller_name", "").casefold().strip()
     has_ar = lambda t: any("\u0600" <= c <= "\u06ff" for c in t)
     # a registered name may be printed in Arabic and encoded in English (or the reverse), so only compare like with like
     if sn and qn and has_ar(sn) == has_ar(qn) and qn not in sn and sn not in qn:
-        problems.append("QR seller name differs from printed name")
-    return ("fail", "; ".join(problems)) if problems else ("pass", "QR agrees with printed values")
+        out.append(("seller_name", "QR seller name differs from printed name"))
+    return [], out
+
+
+def r_qr_match(p, f, ctx):
+    if not f.get("qr_payload"):
+        return ("fail", "no QR payload") if p.get("required") else ("skip", "no QR payload")
+    broken, differ = qr_differences(f)
+    if broken:
+        return "fail", "; ".join(broken)
+    return ("fail", "; ".join(text for _, text in differ)) if differ else ("pass", "QR agrees with printed values")
 
 
 def _qr_day(stamp: str | None) -> str | None:
