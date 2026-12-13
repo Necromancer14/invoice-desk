@@ -9,11 +9,17 @@ RUN npm run build
 # Stage 2: the API, serving the built portal. Port 7860 is what Hugging Face Spaces expects.
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DEMO_MODE=1
+# The live demo runs the LangGraph engine and the LangChain copilot stack. LangSmith tracing is not enabled.
+# The desk database and the graph checkpoints (desk.sqlite.graph, made next to it) live in /app/state, which the
+# app user can write. They reset when the container is replaced.
+ENV INVOICE_DESK_ENGINE=graph INVOICE_DESK_COPILOT_STACK=langchain INVOICE_DESK_DB=/app/state/desk.sqlite
 RUN useradd -m -u 1000 app
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install -e ".[claude]"
+RUN pip install -e ".[claude,graph,langchain]"
+# /data is where docker-compose.yml keeps its volume; creating it here makes the volume writable by the app user
+RUN mkdir -p /app/state /data && chown app:app /app/state /data
 COPY data ./data
 COPY --from=web /web/dist ./web/dist
 USER app

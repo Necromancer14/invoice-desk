@@ -41,6 +41,18 @@ def api(page: Page, method: str, path: str, body=None):
     }""", [method, path, body])
 
 
+def server_engine(page: Page) -> str:
+    """The engine the server under test runs, from /api/health."""
+    return page.evaluate("fetch('/api/health').then(r => r.json()).then(h => h.engine)")
+
+
+def investigate_rule_based(page: Page) -> None:
+    """Ask the rule-based copilot on the open review panel. Under the graph engine one suggestion is already there, made
+    in the graph as actor 'graph', so the button reads 'Investigate again'; the press adds the person's own (agent:rules)."""
+    label = "Investigate again" if server_engine(page) == "graph" else "Investigate"
+    page.locator(".copilot").get_by_role("button", name=label, exact=True).click()
+
+
 def load_samples(page: Page, files: list[str]) -> None:
     api(page, "POST", "/admin/reset", {})
     api(page, "POST", "/samples/submit", {"files": files})
@@ -841,7 +853,7 @@ def wrongly_built_qr(page: Page) -> None:
     check("QR built wrongly: Fields tab shows the recovered values with the note",
           "مقهى النخلة" in qr.inner_text() and page.get_by_text("Read from a wrongly built QR code").count() == 1, qr.inner_text())
     open_tab(page, "copilot")
-    page.locator(".copilot").get_by_role("button", name="Investigate", exact=True).click()
+    investigate_rule_based(page)
     expect(page.locator(".cp-rec")).to_be_visible()
     text = page.locator(".cp-findings").first.inner_text()
     check("QR built wrongly: the copilot reason says the QR is not built correctly",
@@ -865,9 +877,10 @@ def copilot_panel(page: Page) -> None:
         return
     page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
     open_tab(page, "copilot")
-    expect(page.locator(".copilot")).to_contain_text("No suggestion yet")
+    if server_engine(page) != "graph":   # under the graph engine the suggestion is already there
+        expect(page.locator(".copilot")).to_contain_text("No suggestion yet")
     check("copilot: no Gemini button without a Gemini key", page.get_by_role("button", name="Investigate with Gemini").count() == 0)
-    page.locator(".copilot").get_by_role("button", name="Investigate", exact=True).click()
+    investigate_rule_based(page)
     expect(page.locator(".cp-rec")).to_contain_text("Suggests finding out more")   # a changed IBAN: verify, not reject
     check("copilot: labels the mode", page.locator(".cp-mode").inner_text().strip() == "Rule-based")
     check("copilot: explains the IBAN with the vendor master", "IBAN on the invoice" in page.locator(".cp-findings").first.inner_text())
@@ -883,8 +896,10 @@ def copilot_panel(page: Page) -> None:
     check("copilot: shows the steps it took", n >= 3 and page.locator(".cp-steps li").count() == n)
     check("copilot: the invoice still waits for a person", api(page, "GET", f"/runs/{rid}")["body"]["status"] == "needs_review")
     log = api(page, "GET", "/audit?action=agent")["body"]
+    runs_of_copilot = 2 if server_engine(page) == "graph" else 1   # under the graph engine it also ran once on upload
     check("copilot: every step is in the audit log as agent:rules",
-          sum(a["actor"] == "agent:rules" and a["action"] == "agent.step" for a in log) == n and any(a["action"] == "agent.propose" for a in log))
+          sum(a["actor"] == "agent:rules" and a["action"] == "agent.step" and a["target"] == str(rid) for a in log) == n * runs_of_copilot
+          and any(a["action"] == "agent.propose" for a in log))
     expect(page.locator(".rv-decide").get_by_role("button", name="Approve")).to_be_visible()
     page.evaluate(f"location.hash = '#/runs/{rid}'")
     expect(page.locator(".tl li").last).to_contain_text("suggested: find out more")
@@ -1464,7 +1479,25 @@ def kpi_sparklines(page: Page) -> None:
     page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light')")
 
 
-CHECKS = [label_placement, dashboard_polish, kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+def engine_label(page: Page) -> None:
+    """Settings and the sidebar say which engine the server runs, in English and Arabic, from /api/health."""
+    sign_in(page)
+    engine = page.evaluate("fetch('/api/health').then(r => r.json()).then(h => h.engine)")
+    name_en = "LangGraph" if engine == "graph" else "classic"
+    name_ar = "LangGraph" if engine == "graph" else "الكلاسيكي"
+    page.evaluate("location.hash = '#/settings'")
+    expect(page.get_by_role("heading", name="Settings")).to_be_visible()
+    check("settings: shows the real engine in English", page.locator(".engine-line b").inner_text() == f"Engine: {name_en}", engine)
+    check("sidebar: shows the real engine in English", page.locator(".side-foot .who").inner_text().endswith(f"Engine: {name_en}"))
+    page.evaluate("localStorage.setItem('id-lang', 'ar')")
+    page.reload()
+    expect(page.locator(".engine-line b")).to_have_text(f"المحرك: {name_ar}")
+    check("settings: shows the real engine in Arabic", True)
+    check("sidebar: shows the real engine in Arabic", page.locator(".side-foot .who").inner_text().endswith(f"المحرك: {name_ar}"))
+    page.evaluate("localStorage.setItem('id-lang', 'en')")
+
+
+CHECKS = [engine_label, label_placement, dashboard_polish, kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

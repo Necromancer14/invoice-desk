@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, session } from "../api";
 import type { Provider, Settings as S } from "../types";
-import { Err, Head, Modal, can, useApp, useLoad } from "../common";
+import { Err, Head, Modal, can, engineText, useApp, useLoad } from "../common";
 import { reduceMotionChosen, setReduceMotion } from "../motion";
 
 export default function Settings({ theme, setTheme, lang, setLang }: { theme: string; setTheme: (t: string) => void; lang: string; setLang: (l: "en" | "ar") => void }) {
-  const { t, role, toast, refreshCounts } = useApp();
+  const { t, role, toast, refreshCounts, engine } = useApp();
   const [confirmReset, setConfirmReset] = useState(false);
   const [reduce, setReduce] = useState(reduceMotionChosen());
   const [resetting, setResetting] = useState(false);
@@ -85,6 +85,7 @@ export default function Settings({ theme, setTheme, lang, setLang }: { theme: st
           </div>
           <div className="panel col">
             <h2>{t("Processing")}</h2>
+            {engine && <p className="engine-line"><b dir="auto">{engineText(t, engine)}</b> <span className="muted small">{engine === "graph" ? t("Runs go through the LangGraph review graph. The rules are the same code in both engines.") : t("Runs go through the original review flow. The rules are the same code in both engines.")}</span></p>}
             {!admin && <p className="muted small">{t("Only admins can change these.")}</p>}
             {form && <>
               <label className="f">{t("Default reading mode")}<select disabled={!admin} value={form.default_mode} onChange={(e) => setForm({ ...form, default_mode: e.target.value as S["default_mode"] })}><option value="rules">{t("Built-in rules")}</option><option value="ai">{t("AI model")}</option></select></label>

@@ -19,6 +19,14 @@ from invoice_desk.providers import GeminiToolChat, ProviderError, build_tool_cha
 from invoice_desk.samples import sample_bytes
 from conftest import GOOD, TODAY
 
+
+@pytest.fixture(autouse=True)
+def classic_engine(monkeypatch):
+    """These tests describe the classic flow, where the copilot runs only when asked. Under the graph engine an upload
+    also runs it inside the graph (tests/test_engine.py and test_graph_*.py cover that), so a Desk made here without an
+    engine must not pick up INVOICE_DESK_ENGINE=graph from the environment."""
+    monkeypatch.setenv("INVOICE_DESK_ENGINE", "classic")
+
 KEY = "AIzaFAKE-copilot-key-123"
 
 

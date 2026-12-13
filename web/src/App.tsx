@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, demoLogin, passwordLogin, session, setUnauthorizedHandler } from "./api";
-import { AppCtx, Err, makeT, setFormatLang, tk } from "./common";
+import { AppCtx, Err, engineText, makeT, setFormatLang, tk } from "./common";
 import { Ambient, reduceMotionChosen, setReduceMotion, useMotionSetup } from "./motion";
 import { CommandBar, type Page } from "./CommandBar";
 import { Icon } from "./icons";
@@ -57,7 +57,7 @@ const WAKE_SAY_SO_MS = 3_000;
  * browser also waits for this page itself, before any of this code runs.
  */
 function useHealth(attempt: number) {
-  const [health, setHealth] = useState<{ demo: boolean; inMemory: boolean } | null>(null);
+  const [health, setHealth] = useState<{ demo: boolean; inMemory: boolean; engine: string } | null>(null);
   const [state, setState] = useState<"checking" | "waking" | "failed">("checking");
   const [waited, setWaited] = useState(0);
   useEffect(() => {
@@ -75,7 +75,7 @@ function useHealth(attempt: number) {
         const cut = window.setTimeout(() => ctrl.abort(), 15_000);
         try {
           const r = await fetch("/api/health", { signal: ctrl.signal, cache: "no-store" });
-          if (r.ok) { const h = await r.json(); if (!stop) { setHealth({ demo: !!h.demo, inMemory: !!h.in_memory }); } return; }
+          if (r.ok) { const h = await r.json(); if (!stop) { setHealth({ demo: !!h.demo, inMemory: !!h.in_memory, engine: typeof h.engine === "string" ? h.engine : "" }); } return; }
         } catch { /* asleep, starting or offline: ask again */ } finally { window.clearTimeout(cut); }
         if (Date.now() - started >= WAKE_GIVE_UP_MS) { if (!stop) setState("failed"); return; }
         await new Promise((res) => setTimeout(res, 3000));
@@ -183,7 +183,7 @@ export default function App() {
 
   const go = useCallback((tab: string, arg?: string, query?: string) => { location.hash = buildHash(tab, arg, query); }, []);
   const t = useMemo(() => { setFormatLang(lang); return makeT(lang); }, [lang]);
-  const ctx = useMemo(() => ({ t, lang, role: role ?? "viewer", name, toast: (msg: string, kind: "ok" | "err" = "ok") => setToastMsg({ msg, kind }), refreshCounts, setQueueCount, go }), [t, lang, role, name, refreshCounts, setQueueCount, go]);
+  const ctx = useMemo(() => ({ t, lang, role: role ?? "viewer", name, toast: (msg: string, kind: "ok" | "err" = "ok") => setToastMsg({ msg, kind }), refreshCounts, setQueueCount, go, engine: health?.engine ?? "" }), [t, lang, role, name, refreshCounts, setQueueCount, go, health?.engine]);
 
   if (!health) return wake === "checking" ? null : <><Ambient /><Waking t={t} lang={lang} setLang={setLang} failed={wake === "failed"} waited={waited} retry={() => setWakeAttempt((a) => a + 1)} /></>;
   if (!checked) return null;
@@ -248,7 +248,7 @@ export default function App() {
           <div className="side-foot">
             {rail && <button className="btn ghost icon rail-only" onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label={t("Switch language")} title={otherLang}><Icon name="globe" /></button>}
             <span className="avatar" aria-hidden="true">{initials}</span>
-            <div className="who grow"><b dir="auto">{name}</b><span className="muted small">{t(ROLE_LABEL[role])}</span></div>
+            <div className="who grow"><b dir="auto">{name}</b><span className="muted small">{t(ROLE_LABEL[role])}</span>{health.engine && <span className="muted small" dir="auto">{engineText(t, health.engine)}</span>}</div>
             <button className="btn ghost icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={themeLabel} title={themeLabel}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
             <button className="btn ghost icon" onClick={logout} aria-label={t("Sign out")} title={t("Sign out")}><Icon name="logout" flip /></button>
           </div>

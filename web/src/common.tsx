@@ -10,6 +10,12 @@ export interface Ctx {
   setQueueCount: (n: number) => void;
   /** Open a page: #/<tab>[/<arg>][?<query>]. */
   go: (tab: string, arg?: string, query?: string) => void;
+  /** The engine the server runs ("graph" or "classic"), from /api/health; empty when the server did not say. */
+  engine: string;
+}
+/** "Engine: LangGraph" or "Engine: classic", from the real runtime value. */
+export function engineText(t: Ctx["t"], engine: string): string {
+  return t("Engine: {name}", { name: engine === "graph" ? "LangGraph" : engine === "classic" ? t("classic") : engine });
 }
 export const AppCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppCtx);

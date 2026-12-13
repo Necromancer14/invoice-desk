@@ -29,6 +29,13 @@ from invoice_desk.samples import sample_bytes  # noqa: E402
 
 from conftest import TODAY  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def classic_engine(monkeypatch):
+    """A Desk made here without an engine is the classic one, even when the suite runs with INVOICE_DESK_ENGINE=graph:
+    these tests count the copilot's own audit rows, and the graph engine runs the copilot a second time on upload."""
+    monkeypatch.setenv("INVOICE_DESK_ENGINE", "classic")
+
 DUMMY_KEY = "AIzaDUMMY-lc-copilot-key-0042"
 LLM = {"provider": "gemini", "key": DUMMY_KEY, "model": "gemini-test"}
 HOLD_EN = "I suggest holding until the vendor confirms the new bank account."

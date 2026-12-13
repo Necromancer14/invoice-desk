@@ -6965,8 +6965,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>What runs where</h3>
         </div>
         <ul>
-          <li>The Docker image installs no LangGraph or LangChain extras, so the live demo uses the classic engine.</li>
-          <li>The graph engine and LangChain copilot start only when their extras are installed and switched on.</li>
+          <li>The Docker image installs the graph and LangChain extras and sets the graph engine and LangChain copilot on, so the live demo runs the LangGraph engine.</li>
+          <li>Outside the image, the graph engine and LangChain copilot start only when their extras are installed and switched on. LangSmith tracing stays off.</li>
         </ul>
       </div>
     </div>

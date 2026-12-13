@@ -23,7 +23,7 @@ A Saudi e-invoice intake desk. Invoices come in as text, PDF or photo. A built-i
 - **LangSmith tracing and experiments.** Tracing is opt-in, with keys redacted. A dataset of the 92 samples and code evaluators (no model as judge) compare the hand-built stack with the LangChain and LangGraph one.
 - **An evaluation set with zero unsafe approvals.** 92 synthetic invoices with an answer key. No run, built-in or AI, approved an invoice it should not have. The data is synthetic, so this is a regression check, not a claim about real invoices.
 
-The live demo uses the classic engine and the hand-built stack. The LangGraph, LangChain and LangSmith parts are opt-in (see [Run it](#run-it)), so nothing in them is needed to start the app.
+The live demo (the Docker image) runs the LangGraph engine and the LangChain copilot stack, and the portal shows which engine is running in Settings and the footer. LangSmith tracing is off. Outside the image the same parts are opt-in (see [Run it](#run-it)), so nothing in them is needed to start the app locally.
 
 ## What it does
 
@@ -65,7 +65,7 @@ uvicorn invoice_desk.api:app --port 8000
 # open http://localhost:8000 and pick a role
 ```
 
-Docker: `docker compose up --build`, then open http://localhost:7860. The image installs no extras, so it has no LangGraph, LangChain or LangSmith and runs the classic engine.
+Docker: `docker compose up --build`, then open http://localhost:7860. The image installs the `claude`, `graph` and `langchain` extras and sets `INVOICE_DESK_ENGINE=graph` and `INVOICE_DESK_COPILOT_STACK=langchain`, so it runs the LangGraph engine. LangSmith tracing stays off. The desk database and the graph checkpoints (`<database>.graph`) sit next to each other in a folder the app can write, and reset when the container is replaced. To run the image on the classic engine, set `INVOICE_DESK_ENGINE=classic`. In a local test the graph engine settled the 317 demo runs in about 51 seconds against about 14 for the classic engine, at 138 MB against 98 MB.
 
 ### Switching to the LangGraph, LangChain and LangSmith parts (optional)
 
