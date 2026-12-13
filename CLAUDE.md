@@ -53,7 +53,7 @@ src/invoice_desk/        Python package (installed from src/ via pyproject.toml)
                          serves web/dist as the SPA. Module-level `app` is what uvicorn loads.
   desk.py                Service layer (no HTTP): submit/process pipeline, review, versioned rules,
                          simulate (dry run), stats, audit, CSV export, reset.
-  rules.py               14 rule types (RULE_TYPES), safe custom-expression evaluator (AST allowlist),
+  rules.py               20 rule types (RULE_TYPES), safe custom-expression evaluator (AST allowlist),
                          run_rules() and decide().
   default_rules.py       Rule set seeded into a fresh database.
   extractors.py          RuleBasedExtractor (no key needed), ClaudeExtractor, prompts, PDF text.

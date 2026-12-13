@@ -283,6 +283,26 @@ flowchart LR
 - `api.py`: FastAPI, roles, rate limit, upload validation (type, 5 MB, 20 files). OpenAPI docs at `/docs`.
 - `web/`: the portal. `tools/generate_data.py` builds the sample set; `tools/e2e.py` is a browser walk-through that also produces the screenshots.
 
+### Diagrams
+
+Each picture links to an interactive HTML file in `docs/diagrams/` (download or clone the repo and open it in a browser). They were drawn from the code with Archify and show only what is built. The model reads and explains, code decides, a person approves.
+
+**The whole system**
+
+[![invoice-desk architecture](docs/diagrams/architecture.png)](docs/diagrams/architecture.html)
+
+**One invoice through the LangGraph review graph** (used when `INVOICE_DESK_ENGINE=graph`)
+
+[![One invoice through the review graph](docs/diagrams/invoice-flow.png)](docs/diagrams/invoice-flow.html)
+
+**SQLite tables**
+
+[![SQLite tables](docs/diagrams/data-model.png)](docs/diagrams/data-model.html)
+
+**A copilot question** (the copilot only suggests)
+
+[![Copilot sequence](docs/diagrams/copilot-sequence.png)](docs/diagrams/copilot-sequence.html)
+
 ## Architecture: the LangGraph, LangChain and LangSmith version
 
 This is the opt-in path (`INVOICE_DESK_ENGINE=graph`). The rule engine is the same code in both engines; the graph decides the order and the pause. The copilot suggests and never decides.
