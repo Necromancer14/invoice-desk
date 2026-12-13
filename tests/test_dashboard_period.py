@@ -1,4 +1,5 @@
 """Demo history (sample invoices dated over 90 days), period figures for the dashboard, and the activity feed."""
+import re
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
@@ -7,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from invoice_desk.api import create_app
 from invoice_desk.desk import Desk, DeskError
-from invoice_desk.samples import DEMO_REVIEWERS, DEMO_SET, demo_plan, history_set, load_answers, sample_bytes
+from invoice_desk.evaluation import SAMPLES
+from invoice_desk.samples import DEMO_REVIEWERS, DEMO_SET, demo_plan, load_answers, sample_bytes
 from conftest import GOOD, TODAY
 
 END = datetime(2026, 11, 5, tzinfo=timezone.utc)
@@ -38,13 +40,38 @@ def demo():
     return d, plan, ids
 
 
-def test_history_set_cannot_turn_a_welcome_invoice_into_a_duplicate():
-    hist = history_set()
-    files = {i["file"] for i in hist}
-    assert len(hist) > 40 and not files & set(DEMO_SET)
-    assert not any(i["vision_only"] or i["scenario"] == "duplicate" for i in hist)
-    copied = {ANSWERS[f].get("copy_of") for f in DEMO_SET} - {None}
-    assert copied and not copied & {i["id"] for i in hist}
+def totals_by_day(plan):
+    """Invoices per calendar day in the plan, the welcome set included."""
+    return Counter(p["at"].date() for p in plan)
+
+
+def test_history_is_generated_with_unique_invoice_numbers_that_are_not_the_welcome_set():
+    plan = demo_plan(END, NOW)
+    hist = [p for p in plan if p["file"] not in DEMO_SET]
+    assert len(hist) > 250 and all(p["blob"] for p in hist)
+    text = [p["blob"].decode("utf-8") for p in hist]
+    numbers = [re.search(r"(?:Invoice No|رقم الفاتورة): (\S+)", t).group(1) for t in text]
+    assert len(set(numbers)) == len(numbers)
+    welcome = {re.search(r"(?:Invoice No|رقم الفاتورة): (\S+)", (SAMPLES / n).read_text(encoding="utf-8")).group(1)
+               for n in DEMO_SET if n.endswith(".txt")}
+    assert not welcome & set(numbers)
+    assert any("فاتورة ضريبية" in t for t in text) and any(t.startswith("TAX INVOICE") for t in text)   # both languages
+
+
+def test_daily_volume_is_3_to_8_on_working_days_fewer_at_the_weekend_and_rising():
+    plan = demo_plan(END, NOW)
+    days = totals_by_day(plan)
+    every = [END.date() - timedelta(days=b) for b in range(90)]
+    assert all(days[d] >= 1 for d in every), "a day with no invoice at all"          # no empty days in any chart
+    working = [days[d] for d in every if d.weekday() not in (4, 5)]                    # Friday and Saturday are the weekend
+    weekend = [days[d] for d in every if d.weekday() in (4, 5)]
+    assert min(working) >= 3 and max(working) <= 8
+    assert sum(weekend) / len(weekend) < 0.5 * sum(working) / len(working)
+    older = [days[d] for d in every[60:] if d.weekday() not in (4, 5)]
+    newer = [days[d] for d in every[:30] if d.weekday() not in (4, 5)]
+    assert sum(newer) / len(newer) > sum(older) / len(older)                           # a gentle rise
+    last_week = [days[d] for d in every[:7]]
+    assert max(last_week) <= 8                                                         # the welcome set does not make a hump
 
 
 def test_plan_is_in_date_order_inside_90_days_and_never_in_the_future():
@@ -59,7 +86,7 @@ def test_plan_is_in_date_order_inside_90_days_and_never_in_the_future():
     waiting = [p for p in welcome if ANSWERS[p["file"]]["expected_status"] == "needs_review"]
     assert all((END.date() - p["at"].date()).days <= 1 for p in waiting)
     history = [p for p in plan if p["file"] not in DEMO_SET]
-    assert all(2 <= (END.date() - p["at"].date()).days <= 89 for p in history)
+    assert all(0 <= (END.date() - p["at"].date()).days <= 89 for p in history)
     assert {p["decide"]["actor"] for p in history} == set(DEMO_REVIEWERS)
     assert demo_plan(END, NOW) == plan                                   # the same every time
     assert len(demo_plan(END, NOW, history=False)) == 20
@@ -84,6 +111,34 @@ def test_demo_load_keeps_the_welcome_mix_and_decides_the_history(demo):
         if r["status"] == "approved_human":
             assert r["fields"]["seller_name"] and r["fields"]["total"] is not None
     assert len(d.review_queue()) == 6
+
+
+def test_history_mix_is_half_automatic_a_third_by_a_person_and_a_few_rejected(demo):
+    d, plan, ids = demo
+    hist = [(p, d.get_run(i)) for i, p in zip(ids, plan) if p["file"] not in DEMO_SET]
+
+    def share(*statuses):
+        return sum(1 for _, r in hist if r["status"] in statuses) / len(hist)
+    assert 0.45 <= share("approved") <= 0.62
+    assert 0.25 <= share("approved_human") <= 0.42
+    assert 0.05 <= share("rejected", "rejected_human") <= 0.18
+    # each kind of invoice ends where its defect says it should
+    ends = {"clean": {"approved"}, "bad_vat": {"rejected"}, "vat_rate": {"rejected"}, "totals": {"rejected"}}
+    for p, r in hist:
+        assert r["status"] in ends.get(p["kind"], {"approved_human", "rejected_human"}), (p["kind"], r["status"], p["file"])
+    assert {p["kind"] for p, _ in hist} >= {"clean", "high_value", "unknown_vendor", "foreign", "iban_changed", "qr_mismatch", "bad_vat"}
+
+
+def test_demo_comparisons_are_believable_at_7_and_30_days(demo):
+    """Counts and values against the window before stay within a believable range, so no tile needs a huge percentage."""
+    d, _, _ = demo
+    for days in (7, 30):
+        c, b = (d.stats("upload", days)["period"][k] for k in ("current", "previous"))
+        for now, before in ((c["received"], b["received"]), (c["value"]["approved"], b["value"]["approved"]),
+                            (c["value"]["rejected"], b["value"]["rejected"])):
+            assert before > 0 and 0.2 < now / before < 5, (days, now, before)
+    # 90 days has no window before it: the portal says "no earlier figures" there
+    assert d.stats("upload", 90)["period"]["previous"]["received"] == 0
 
 
 def test_demo_runs_carry_their_planned_dates(demo):
@@ -279,7 +334,8 @@ def test_api_demo_load_with_history(auth):
     c = TestClient(create_app(d, auth, rate_limit=1000))
     r = {"Authorization": "Bearer " + c.post("/api/auth/demo", json={"role": "reviewer"}).json()["token"]}
     body = c.post("/api/samples/demo", headers=r).json()
-    assert len(body["welcome"]) == 20 and len(body["ids"]) == 20 + len(history_set())
+    planned = demo_plan(datetime.combine(TODAY, datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc))
+    assert len(body["welcome"]) == 20 and len(body["ids"]) == len(planned) > 250
     assert set(body["welcome"]) <= set(body["ids"])
     assert d.stats("upload")["review_queue"] == 6
     assert d.activity(1)[0]["action"] == "demo.samples"

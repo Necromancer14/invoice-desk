@@ -476,20 +476,31 @@ def click_to_highlight(page: Page) -> None:
     page.locator(".rv-verdict .rv-show .btn").click()
     check("highlight: pressing again clears it", page.locator(".rv-doc .hl").count() == 0 and page.locator(".rv-ck.on").count() == 0)
 
-    # a value that is not printed: words, and no ring
+    # the QR check on inv-092: the QR picture and the printed total, two boxes inside the document
     open_run(ids["inv-092.pdf"])
-    page.locator(".rv-verdict .rv-show .btn").click()
-    msg = page.locator(".rv-show [role=status]")
-    expect(msg).to_have_count(1)
-    check("highlight: a value not printed says so and draws nothing", msg.inner_text() == "Not found on the invoice"
-          and page.locator(".rv-doc .hl").count() == 0, msg.inner_text())
+    expect(page.locator(".rv-doc .pg img")).to_have_count(1, timeout=5000)
+    qr_btn = page.locator(".rv-ck[data-check=qr-agrees] .rv-show .btn")
+    expect(qr_btn).to_be_visible(timeout=5000)
+    qr_btn.click()
+    boxes = page.locator(".rv-doc .pg .hl")
+    expect(boxes).to_have_count(2)
+    page.wait_for_timeout(700)
+    inside = boxes.evaluate_all("""els => els.every(e => { const r = e.getBoundingClientRect(), p = e.closest('.pg').getBoundingClientRect();
+        return r.width > 8 && r.height > 4 && r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1; })""")
+    check("highlight: the QR check marks two boxes inside the page", inside)
+    labels = sorted(x for x in boxes.evaluate_all("els => els.map(e => e.getAttribute('data-label'))") if x)
+    check("highlight: the boxes are the QR code and the total", labels == ["QR code", "Total"], str(labels))
+    check("highlight: nothing is said to be missing when both were found", page.locator(".rv-show [role=status]").count() == 0)
+    # a check that is about printed things but has nothing to mark has no button, only a quiet note
+    quiet = page.locator(".rv-ck .rv-quiet")
+    check("highlight: a check with nothing to mark has no button", all(q.locator("xpath=..").locator(".btn").count() == 0 for q in quiet.all()))
 
     # text: the very characters are marked
     open_run(tid)
     page.locator(".rv-ck[data-check=date-order] .rv-show .btn").click()
     mark = page.locator(".rv-doc pre mark.hl")
-    expect(mark).to_have_count(1)
-    check("highlight: the text invoice marks the due date", mark.inner_text() == "2026-09-01", mark.inner_text())
+    expect(mark).to_have_count(2)
+    check("highlight: the text invoice marks both dates", mark.all_inner_texts() == ["2026-10-01", "2026-09-01"], str(mark.all_inner_texts()))
 
     # XML: the invoice view's field
     open_run(ids["inv-084.xml"])
@@ -497,12 +508,13 @@ def click_to_highlight(page: Page) -> None:
     expect(page.locator(".rv-doc .inv [data-field=iban].hl")).to_be_visible()
     check("highlight: the XML invoice view marks the IBAN", "SA15" in page.locator(".rv-doc .inv .hl").inner_text())
 
-    # Arabic: the reason and the label are in Arabic
+    # Arabic: the labels on the boxes are in Arabic
     page.evaluate("localStorage.setItem('id-lang', 'ar')")
     page.evaluate(f"location.hash = '#/review/{ids['inv-092.pdf']}'; location.reload()")
-    page.wait_for_selector(".rv-verdict .rv-show .btn")
-    page.locator(".rv-verdict .rv-show .btn").click()
-    check("highlight: the reason is in Arabic", page.locator(".rv-show [role=status]").inner_text() == "لم يُعثر عليه في الفاتورة")
+    page.wait_for_selector(".rv-ck[data-check=qr-agrees] .rv-show .btn")
+    page.locator(".rv-ck[data-check=qr-agrees] .rv-show .btn").click()
+    labels = sorted(x for x in page.locator(".rv-doc .pg .hl").evaluate_all("els => els.map(e => e.getAttribute('data-label'))") if x)
+    check("highlight: the box labels are in Arabic", len(labels) == 2 and all(any("؀" <= c <= "ۿ" for c in x) for x in labels), str(labels))
     page.evaluate("localStorage.setItem('id-lang', 'en')")
 
 
@@ -1030,6 +1042,154 @@ def pointer_glow(page: Page) -> None:
     page.emulate_media(reduced_motion="no-preference")
 
 
+def review_glow(page: Page) -> None:
+    """The glow also follows the pointer on the review screen: a queue row and the Approve button, and it is right again
+    after the queue pane scrolls under a pointer that has not moved (the row now under it must glow where the pointer is)."""
+    sign_in(page)
+    load_samples(page, ["inv-006.txt", "inv-012.txt", "inv-019.txt", "inv-009.txt", "inv-020.txt", "inv-021.txt"])
+    page.set_viewport_size({"width": 1360, "height": 330})
+    page.evaluate("location.hash = '#/review'; location.reload()")
+    page.wait_for_selector(".rv-qi")
+    page.wait_for_timeout(900)  # the panes settle in once
+
+    row = page.locator(".rv-qi").nth(1)
+    row.scroll_into_view_if_needed()
+    box = row.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + box["height"] / 2, steps=5)
+    page.wait_for_timeout(450)
+    a = row.evaluate(_GLOW % "::after")
+    page.mouse.move(box["x"] + box["width"] * 0.8, box["y"] + box["height"] / 2, steps=5)
+    page.wait_for_timeout(450)
+    b = row.evaluate(_GLOW % "::after")
+    check("review glow: a queue row glows and follows the pointer", a[2] > 0 and b[2] > 0 and abs(b[0] - a[0]) >= box["width"] * 0.4 - 6, f"{a} {b}")
+
+    approve = page.locator(".rv-decide .btn.approve")
+    approve.scroll_into_view_if_needed()
+    box = approve.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + box["height"] / 2, steps=5)
+    page.wait_for_timeout(450)
+    a = approve.evaluate(_GLOW % "::before")
+    page.mouse.move(box["x"] + box["width"] * 0.8, box["y"] + box["height"] / 2, steps=5)
+    page.wait_for_timeout(450)
+    b = approve.evaluate(_GLOW % "::before")
+    check("review glow: the Approve button glows and follows the pointer", a[2] > 0 and b[2] > 0 and abs(b[0] - a[0]) >= box["width"] * 0.4 - 6, f"{a} {b}")
+
+    # scroll the queue under a still pointer: the row that arrives under it glows at the pointer, not off to the side
+    queue = page.locator(".rv-ql")
+    qbox = queue.bounding_box()
+    px, py = qbox["x"] + qbox["width"] * 0.5, qbox["y"] + qbox["height"] * 0.5
+    page.mouse.move(px, py, steps=4)
+    page.wait_for_timeout(400)
+    room = queue.evaluate("e => e.scrollHeight - e.clientHeight")
+    check("review glow: the queue pane can scroll in this window", room > 40, f"{room}px")
+    for step in (1, 2):
+        page.mouse.wheel(0, 60 if step == 1 else -30)
+        page.wait_for_timeout(700)
+        hit = page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y)?.closest('.rv-qi'); if (!e) return null;"
+                            " const r = e.getBoundingClientRect(), s = getComputedStyle(e, '::after'), m = new DOMMatrix(s.transform);"
+                            " return { x: m.e - (x - r.left), y: m.f - (y - r.top), o: parseFloat(s.opacity) }; }", [px, py])
+        check(f"review glow: after scrolling the queue ({step}) the row under the pointer glows at the pointer",
+              hit is not None and hit["o"] > 0 and abs(hit["x"]) < 260 and abs(hit["y"]) < 260, str(hit))
+
+    # the other scroll panes: the check list in the panel
+    panel = page.locator(".rv-scroll")
+    ck = page.locator(".rv-ck").first
+    if ck.count() and panel.evaluate("e => e.scrollHeight - e.clientHeight") > 20:
+        pbox = panel.bounding_box()
+        page.mouse.move(pbox["x"] + pbox["width"] * 0.5, pbox["y"] + 120, steps=4)
+        page.wait_for_timeout(300)
+        page.mouse.wheel(0, 50)
+        page.wait_for_timeout(700)
+        hit = page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y)?.closest('.rv-ck'); if (!e) return null;"
+                            " const r = e.getBoundingClientRect(), s = getComputedStyle(e, '::before'), m = new DOMMatrix(s.transform);"
+                            " return { x: m.e - (x - r.left), y: m.f - (y - r.top), o: parseFloat(s.opacity) }; }",
+                            [pbox["x"] + pbox["width"] * 0.5, pbox["y"] + 120])
+        check("review glow: after scrolling the panel a check row glows at the pointer", hit is None or (hit["o"] > 0 and abs(hit["x"]) < 260 and abs(hit["y"]) < 260), str(hit))
+
+    # not on the invoice itself, nor on a text field
+    doc = page.locator(".rv-doc").first
+    dbox = doc.bounding_box()
+    page.mouse.move(dbox["x"] + dbox["width"] / 2, dbox["y"] + 60, steps=4)
+    page.wait_for_timeout(300)
+    check("review glow: none on the invoice document", page.evaluate("document.querySelectorAll('.rv-doc [style*=\"--gx\"]').length") == 0)
+
+    # reduced motion: no glow on the row
+    page.emulate_media(reduced_motion="reduce")
+    page.mouse.move(2, 300)
+    page.wait_for_timeout(200)
+    row = page.locator(".rv-qi").first
+    box = row.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2, steps=4)
+    page.wait_for_timeout(450)
+    check("review glow: none under reduced motion", row.evaluate(_GLOW % "::after")[2] == 0)
+    page.emulate_media(reduced_motion="no-preference")
+
+
+def high_risk_link(page: Page) -> None:
+    """The dashboard's high-risk link opens the queue filtered to high risk, with a chip that removes the filter and keeps
+    the open invoice, in the address so a refresh keeps it, in Arabic and on a phone."""
+    sign_in(page)
+    # with nothing waiting there is no link at all
+    load_samples(page, ["inv-003.txt"])
+    page.evaluate("location.hash = '#/dashboard'; location.reload()")
+    page.wait_for_selector(".tile")
+    check("high risk: the link is hidden when nothing is high risk", page.locator("button, a", has_text="marked high risk").count() == 0)
+    load_samples(page, ["inv-090.pdf", "inv-092.pdf", "inv-006.txt", "inv-012.txt", "inv-019.txt", "inv-009.txt"])
+    page.evaluate("location.hash = '#/dashboard'; location.reload()")
+    page.wait_for_selector(".tile")
+    link = page.locator("button, a", has_text="marked high risk")
+    expect(link.first).to_be_visible(timeout=5000)
+    link.first.click()
+    page.wait_for_function("location.hash.startsWith('#/review')")
+    check("high risk: the link opens the filtered queue", "risk=high" in page.evaluate("location.hash"), page.evaluate("location.hash"))
+    chip = page.locator(".rv-clear")
+    expect(chip).to_have_count(1)
+    check("high risk: the chip is at the top of the queue", chip.inner_text().strip() == "High risk only")
+    page.wait_for_selector(".rv-decide")
+    first = page.locator(".rv-qi[aria-current=true]")
+    check("high risk: the first invoice in the filtered queue is open", first.count() == 1 and page.locator(".rv-qi").first.get_attribute("aria-current") == "true")
+    open_id = first.locator("xpath=..").get_attribute("data-id")
+    page.reload()
+    page.wait_for_selector(".rv-clear")
+    check("high risk: a refresh keeps the filter", "risk=high" in page.evaluate("location.hash"))
+    n_filtered = page.locator(".rv-qi").count()
+    page.go_back()
+    page.wait_for_timeout(300)
+    check("high risk: Back leaves the filtered view", "risk=high" not in page.evaluate("location.hash"))
+    page.go_forward()
+    page.wait_for_selector(".rv-clear")
+    page.locator(".rv-clear").click()
+    page.wait_for_timeout(400)
+    check("high risk: removing the chip keeps the same invoice open", page.evaluate("location.hash") == f"#/review/{open_id}" and page.locator(".rv-clear").count() == 0, page.evaluate("location.hash"))
+    check("high risk: the unfiltered queue is not shorter", page.locator(".rv-qi").count() >= n_filtered)
+
+    # the command bar action goes to the same place
+    page.evaluate("location.hash = '#/dashboard'")
+    page.wait_for_selector(".tile")
+    page.keyboard.press("Control+k")
+    page.wait_for_function("document.activeElement.getAttribute('role') === 'combobox'")
+    page.keyboard.type("high-risk")
+    page.wait_for_timeout(300)
+    page.keyboard.press("Enter")
+    page.wait_for_function("location.hash.includes('risk=high')")
+    page.wait_for_selector(".rv-clear")
+    check("high risk: the command bar opens the same filtered queue", page.locator(".rv-clear").count() == 1)
+
+    # Arabic
+    page.evaluate("localStorage.setItem('id-lang', 'ar'); location.reload()")
+    page.wait_for_selector(".rv-clear")
+    check("high risk: the chip is in Arabic", page.locator(".rv-clear").inner_text().strip() == "عالية المخاطر فقط", page.locator(".rv-clear").inner_text())
+    page.evaluate("localStorage.setItem('id-lang', 'en')")
+
+    # phone: the drawer shows the chip
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.evaluate("location.reload()")
+    page.wait_for_selector(".rv-decide, .rv-clear", state="attached")
+    page.locator("button[aria-controls=rv-queue]").click()
+    page.wait_for_timeout(500)
+    check("high risk: the chip is in the phone queue drawer", page.locator(".rv-clear").count() == 1 and page.locator(".rv-clear").first.is_visible())
+
+
 def app_layout(page: Page) -> None:
     """Ctrl+K opens the command bar and returns focus when closed; G then a letter jumps; the review route shows
     the icon rail; on a phone the bottom bar and the sheet work and the sheet is not hidden under the bars."""
@@ -1214,7 +1374,7 @@ def kpi_sparklines(page: Page) -> None:
     page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light')")
 
 
-CHECKS = [kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+CHECKS = [kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

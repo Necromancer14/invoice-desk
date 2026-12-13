@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { SMALL, change } from "../delta";
+import { RISK_QUERY } from "../route";
 import type { Activity, Period, PeriodDay, SparkPoint, Stats } from "../types";
 import {
   Empty, Err, Head, SourceFilter, type Source, ago, can, clock, compactMoney, day, dur, isRtl, longDay, money, num, pct, tk, useApp, useLoad,
@@ -99,15 +101,16 @@ function Greeting({ p, children }: { p: Period; children: ReactNode }) {
   if (n) {
     const text = t("{n} invoices need a person", { n });
     parts.push(<button key="w" className="linkish" onClick={() => go("review")}>{stress(text, num(n), (s) => <b className="num">{s}</b>)}</button>);
-    if (p.high_risk) {
+    // only when something is high risk; it opens the queue filtered to those invoices, the first one open
+    if (p.high_risk > 0) {
       const r = t("{n} marked high risk", { n: p.high_risk });
-      parts.push(<button key="r" className="linkish risk" onClick={() => go("review")}>{stress(r, num(p.high_risk), (s) => <b className="num">{s}</b>)}</button>);
+      parts.push(<button key="r" className="linkish risk" onClick={() => go("review", undefined, RISK_QUERY)}>{stress(r, num(p.high_risk), (s) => <b className="num">{s}</b>)}</button>);
     }
   } else {
     parts.push(<span key="w">{t("Nothing is waiting for a person.")}</span>);
   }
   if (p.due_soon.value > 0) {
-    const amount = money(p.due_soon.value, "SAR");
+    const amount = compactMoney(p.due_soon.value, "SAR"); // short, so the line stays on one row at laptop sizes
     parts.push(<button key="d" className="linkish" onClick={() => go("runs")}>{stress(t("{amount} approved and due in the next 7 days", { amount }), amount, (s) => <b><bdi dir="ltr" className="num">{s}</bdi></b>)}</button>);
   }
   return (
@@ -123,6 +126,10 @@ function Greeting({ p, children }: { p: Period; children: ReactNode }) {
     </div>
   );
 }
+
+/** A difference written the way the figure itself is: the tile's compact SAR, and a time as the time rows show it. */
+const sarAmount = (n: number) => compactMoney(n, "SAR");
+const durAmount = (n: number) => dur(n);
 
 const SPARK_H = 34, SPARK_BASE = 32, SPARK_TOP = 4;  // every sparkline: the same height, a zero baseline at the same y, the same headroom
 
@@ -165,20 +172,25 @@ function Spark({ values, smooth }: { values: number[]; smooth?: boolean }) {
   );
 }
 
-/** Change against the window before. `good`: which direction is good news, or "none" when neither is. */
-function Delta({ now, before, good, points }: { now: number | null; before: number | null; good: "up" | "down" | "none"; points?: boolean }) {
+/** Change against the window before. `good`: which direction is good news, or "none" when neither is.
+ *  `small` and `fmt`: when the earlier value is zero or below `small`, or the change would be over 999%, the change is shown
+ *  as an amount written with `fmt`, the way the figure itself is ("+347.5K SAR", "+31"), instead of a percentage. */
+function Delta({ now, before, good, points, small, fmt }: {
+  now: number | null; before: number | null; good: "up" | "down" | "none"; points?: boolean; small?: number; fmt?: (n: number) => string;
+}) {
   const { t } = useApp();
-  if (now == null || before == null || (!points && before === 0)) return <span className="delta none">{t("no earlier figures")}</span>;
-  const diff = points ? (now - before) * 100 : (now - before) / before;
-  if (Math.abs(diff) < (points ? 0.5 : 0.005)) return <span className="delta flat">{t("no change")}</span>;
-  const up = diff > 0;
+  const c = change(now, before, { points, small });
+  if (c.kind === "none") return <span className="delta none">{t("no earlier figures")}</span>;
+  if (c.kind === "flat") return <span className="delta flat">{t("no change")}</span>;
+  const up = c.up;
   const tone = good === "none" ? "neutral" : (up === (good === "up")) ? "good" : "bad";
-  const size = points ? t("{n} pts", { n: Math.round(Math.abs(diff)) }) : pct(Math.abs(diff));
+  const size = c.kind === "pts" ? t("{n} pts", { n: Math.round(c.points) })
+    : c.kind === "pct" ? pct(c.ratio) : `${up ? "+" : "−"}${(fmt ?? ((n: number) => num(Math.round(n))))(c.amount)}`;
   return (
     <span className="delta-wrap">
       <span className={`delta ${tone}`}>
         <span aria-hidden="true">{up ? "↑" : "↓"}</span>
-        <span className="sr-only">{up ? t("up") : t("down")}</span> <bdi className="num">{size}</bdi>
+        <span className="sr-only">{up ? t("up") : t("down")}</span> <bdi dir={c.kind === "abs" ? "ltr" : undefined} className="num">{size}</bdi>
       </span>
       <span className="muted small">{t("vs the period before")}</span>
     </span>
@@ -400,6 +412,9 @@ export default function Dashboard() {
   const maxFail = Math.max(1, ...p.top_failing.map((f) => f.count));
   const maxReason = Math.max(1, ...p.top_rejections.map((f) => f.count));
   const trend = (f: (d: SparkPoint) => number) => p.spark.map(f);
+  // no invoice at all in the window before (the demo's history ends 90 days back): nothing to compare with, which is not
+  // the same as an earlier value of zero
+  const earlier = (v: number) => (b.received > 0 ? v : null);
   const smooth = p.days === 30;  // 30 daily points are drawn as a smooth curve; hourly, 7-day and weekly ones as straight segments
   const sar = (v: number) => <CountUp value={v} fmt={(x) => <bdi dir="ltr">{compactMoney(x ?? 0, "SAR")}</bdi>} />;
   const otherFoot = c.other_currency ? t("plus {n} invoices in other currencies", { n: c.other_currency }) : undefined;
@@ -411,13 +426,13 @@ export default function Dashboard() {
       {busy > 0 && <div className="notice row" role="status"><span className="spinner" aria-hidden="true" />{t("Reading {n} invoices…", { n: busy })}</div>}
       <div className="col dash">
         <div className="grid g4 tiles">
-          <Tile label={t("Invoices received")} value={count(c.received)} delta={<Delta now={c.received} before={b.received} good="none" />}
+          <Tile label={t("Invoices received")} value={count(c.received)} delta={<Delta now={c.received} before={earlier(b.received)} good="none" small={SMALL.count} />}
             spark={trend((d) => d.received)} smooth={smooth} foot={otherFoot} />
-          <Tile label={t("Approved value")} value={sar(c.value.approved)} title={money(c.value.approved, "SAR")} delta={<Delta now={c.value.approved} before={b.value.approved} good="none" />}
+          <Tile label={t("Approved value")} value={sar(c.value.approved)} title={money(c.value.approved, "SAR")} delta={<Delta now={c.value.approved} before={earlier(b.value.approved)} good="none" small={SMALL.sar} fmt={sarAmount} />}
             spark={trend((d) => d.approved)} smooth={smooth} />
-          <Tile label={t("Waiting for review value")} value={sar(p.queue_value.now)} title={money(p.queue_value.now, "SAR")} delta={<Delta now={p.queue_value.now} before={p.queue_value.before} good="none" />}
+          <Tile label={t("Waiting for review value")} value={sar(p.queue_value.now)} title={money(p.queue_value.now, "SAR")} delta={<Delta now={p.queue_value.now} before={earlier(p.queue_value.before)} good="none" small={SMALL.sar} fmt={sarAmount} />}
             spark={trend((d) => d.waiting)} smooth={smooth} />
-          <Tile label={t("Rejected value")} value={sar(c.value.rejected)} title={money(c.value.rejected, "SAR")} delta={<Delta now={c.value.rejected} before={b.value.rejected} good="none" />}
+          <Tile label={t("Rejected value")} value={sar(c.value.rejected)} title={money(c.value.rejected, "SAR")} delta={<Delta now={c.value.rejected} before={earlier(b.value.rejected)} good="none" small={SMALL.sar} fmt={sarAmount} />}
             spark={trend((d) => d.rejected)} smooth={smooth} />
         </div>
 
@@ -428,7 +443,7 @@ export default function Dashboard() {
             <div className="kpis">
               <div className="kpi"><b className="num">{count(s.review_queue)}</b><span>{t("waiting in the review queue")}</span></div>
               <div className="kpi"><b className="num">{dur(c.avg_time_to_review_s)}</b><span>{t("average time to decide")}</span>
-                <Delta now={c.avg_time_to_review_s} before={b.avg_time_to_review_s} good="down" /></div>
+                <Delta now={c.avg_time_to_review_s} before={b.avg_time_to_review_s} good="down" small={SMALL.seconds} fmt={durAmount} /></div>
               <div className="kpi"><b className="num">{count(s.human_corrected)}</b><span>{t("fixed by a reviewer")}</span></div>
             </div>
           </div>

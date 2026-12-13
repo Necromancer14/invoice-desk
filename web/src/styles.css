@@ -293,16 +293,18 @@ th[aria-sort] { color: var(--ink); }
 .legend b { font-weight: 600; color: var(--ink); margin-inline-start: 2px; }
 /* invoices per day */
 .daychart { margin: 0; }
-.dc-plot { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 140px; margin-inline-end: 28px; border-bottom: 1px solid var(--line-strong);
+.dc-plot { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 140px; margin-inline-end: 36px; border-bottom: 1px solid var(--line-strong);
   background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
-.dc-tick { position: absolute; inset-inline-end: -28px; font-size: var(--t-xs); color: var(--muted); transform: translateY(-50%); }
+/* every tick label starts a fixed gap after the end of its gridline (the plot's edge), in both directions, whatever its width */
+.dc-tick { position: absolute; inset-inline-start: calc(100% + var(--tick-gap)); font-size: var(--t-xs); line-height: 1; color: var(--muted); transform: translateY(-50%); white-space: nowrap; }
+.dc-plot, .oc-plot { --tick-gap: 8px; }
 .dc-tick.top { top: 0; } .dc-tick.mid { top: 50%; }
 .dc-col { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; }
 .dc-col:hover { background: var(--surface-2); }
 .dc-col.zero::after { content: ""; position: absolute; inset-inline: 30%; bottom: 0; height: 2px; background: var(--line-strong); }
 .dc-bar { position: relative; width: 100%; min-height: 2px; background: var(--brand); border-radius: 4px 4px 0 0; }
 .dc-val { position: absolute; bottom: 100%; inset-inline: -12px; text-align: center; font-size: var(--t-xs); font-weight: 600; color: var(--ink); padding-bottom: 2px; }
-.dc-axis { position: relative; height: 18px; margin-top: 6px; margin-inline-end: 28px; }
+.dc-axis { position: relative; height: 18px; margin-top: 6px; margin-inline-end: 36px; }
 .dc-axis > span { position: absolute; top: 0; white-space: nowrap; line-height: 18px; }
 .dc-axis > .start { inset-inline-start: 0; } .dc-axis > .end { inset-inline-end: 0; }
 .dc-axis > .mid { transform: translateX(-50%); } [dir="rtl"] .dc-axis > .mid { transform: translateX(50%); }
@@ -333,6 +335,11 @@ th[aria-sort] { color: var(--ink); }
 .tile-foot, .tile-note { margin-bottom: var(--s2); }
 .spark-wrap { position: relative; margin-top: auto; height: 34px; flex: none; }
 .spark { display: block; width: 100%; height: 34px; overflow: visible; }
+/* a short window (a laptop at 125% scaling) gives the figures a little less height, so the whole chart still fits */
+@media (max-height: 760px) and (min-width: 1001px) {
+  .tile { padding-top: var(--s3); }
+  .spark-wrap, .spark { height: 22px; }
+}
 .spark-base { stroke: var(--line); stroke-width: 1; }
 .spark-area { fill: color-mix(in srgb, var(--brand) 12%, transparent); }
 .spark-line { fill: none; stroke: var(--brand); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
@@ -355,7 +362,7 @@ th[aria-sort] { color: var(--ink); }
 .oc-key i.a, .oc-tip i.a, .oc-seg.a { background: var(--chart-auto); } .oc-key i.h, .oc-tip i.h, .oc-seg.h { background: var(--chart-person); }
 .oc-key i.r, .oc-tip i.r, .oc-seg.r { background: var(--chart-wait); } .oc-key i.x, .oc-tip i.x, .oc-seg.x { background: var(--chart-rej); }
 /* at least 200 px tall; taller when the window allows it, so the day labels still end inside the screen */
-.oc-plot { position: relative; height: clamp(200px, calc(100vh - 560px), 320px); margin-inline-end: 28px; border-bottom: 1px solid var(--line-strong); }
+.oc-plot { position: relative; height: clamp(200px, calc(100vh - 560px), 320px); margin-inline-end: 36px; border-bottom: 1px solid var(--line-strong); }
 /* gridlines at the top tick and the middle tick (the baseline is the 0 line), faint in both themes */
 .oc-grid { position: absolute; inset-inline: 0; top: 50%; border-top: 1px dashed color-mix(in srgb, var(--ink) 14%, transparent); }
 .oc-grid.top { top: 0; }
@@ -567,6 +574,12 @@ th[aria-sort] { color: var(--ink); }
 .rv > * { min-width: 0; min-height: 0; border-radius: var(--r-xl); overflow: hidden; position: relative; z-index: 1; }
 .rv-q { display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: var(--pane-q); box-shadow: 0 0 0 1px var(--line); }
 .rv-qhead { display: grid; gap: 12px; padding: 18px 16px 12px; }
+/* the applied filter (#/review?risk=high): a removable chip above the title, the first thing in the queue */
+.rv-applied { display: flex; }
+.rv-clear { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; background: var(--risk-bg); color: var(--risk-ink); border-color: color-mix(in srgb, var(--risk) 45%, transparent); font-weight: 600; }
+.rv-clear:hover { background: var(--risk-bg); color: var(--risk-ink); }
+.rv-clear .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--risk); flex: none; }
+.rv-clear .ico { flex: none; opacity: .8; }
 .rv-qtitle { display: flex; align-items: baseline; gap: 8px; } .rv-qtitle b { font-size: 15px; }
 .rv-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--muted); }
 .rv-search:focus-within { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
@@ -602,6 +615,8 @@ th[aria-sort] { color: var(--ink); }
 .pg { position: relative; background: var(--paper); border-radius: 6px; box-shadow: var(--paper-sh); }
 .pg img { display: block; width: 100%; height: auto; border-radius: 6px; }
 .pg .hl { position: absolute; border-radius: 2px; }
+.doc .pg-img { box-shadow: none; background: transparent; } .doc-pane .doc .pg-img img { max-height: none; }
+.rv-quiet { cursor: default; }
 /* the gold ring that points at a printed value, and its label above it */
 .hl { position: relative; border-radius: 3px; background: color-mix(in srgb, var(--hl) 16%, transparent); box-shadow: 0 0 0 2px var(--hl); color: inherit; scroll-margin: 48px; }
 .hl[data-label]::after { content: attr(data-label); position: absolute; bottom: calc(100% + 4px); inset-inline-start: -2px; z-index: 1; padding: 1px 6px; border-radius: 4px;
@@ -874,8 +889,15 @@ body { background: linear-gradient(135deg, var(--bg-from) 0%, var(--bg) 48%, var
    buttons inside .seg, the provider cards in Settings and the welcome card (through its own .wglow child, because its
    ::before and ::after already carry the corner light). Not text inputs, not the invoice document. Same layer, same
    --gx/--gy, same reduced-motion rules as above. A table row keeps its hover fill on the row itself so the glow sits on it. */
-.rowglow, .rulecard, .seg button, .provider { position: relative; isolation: isolate; overflow: hidden; }
+.rowglow, .rulecard, .seg button, .provider, .rv-ck, .rv-tabs button, .cmdk-item { position: relative; isolation: isolate; overflow: hidden; }
 tr.rowglow { overflow: visible; clip-path: inset(0); }
+/* the review screen's check rows and tabs and the command bar's results: the same layer, picked by the same handler */
+.rv-ck::before, .rv-tabs button::before, .cmdk-item::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 200px; height: 200px; margin: -100px 0 0 -100px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
+}
+.rv-tabs button::before { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+.rv-ck:hover::before, .rv-tabs button:hover::before, .cmdk-item:hover::before { opacity: calc(var(--glow-alpha) * .6); }
 .rowglow::before, .rulecard::before, .seg button::before, .provider::before, .wglow {
   content: ""; position: absolute; left: 0; top: 0; width: 200px; height: 200px; margin: -100px 0 0 -100px; border-radius: 50%; z-index: -1; pointer-events: none;
   background: radial-gradient(closest-side, var(--brand), transparent); opacity: 0; transform: translate(var(--gx, -400px), var(--gy, -400px)); transition: opacity 320ms ease;
@@ -947,12 +969,12 @@ tbody tr.rowglow:hover td { background: transparent; }
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition: none !important; animation: none !important; }
 :root[data-motion="reduce"] :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
 /* the pointer glow is off altogether, not just still */
-:root[data-motion="reduce"] :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li, .rowglow, .rulecard, .seg button, .provider)::before,
+:root[data-motion="reduce"] :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li, .rowglow, .rulecard, .seg button, .provider, .rv-ck, .rv-tabs button, .cmdk-item)::before,
 :root[data-motion="reduce"] .wglow,
 :root[data-motion="reduce"] :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
-  :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li, .rowglow, .rulecard, .seg button, .provider)::before, .wglow, :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
+  :is(.glow, .panel, .tile, .btn, .chip, .roles button, .wl li, .rowglow, .rulecard, .seg button, .provider, .rv-ck, .rv-tabs button, .cmdk-item)::before, .wglow, :is(.rv-qi, .nav button)::after { opacity: 0 !important; }
   :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
   .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); }
 }

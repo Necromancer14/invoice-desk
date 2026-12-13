@@ -60,13 +60,13 @@ const Ltr = ({ children, className }: { children: ReactNode; className?: string 
 /** An IBAN in groups of four, as it is printed on paper. */
 const ibanGroups = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ");
 
-export function InvoiceView({ inv, source, hl, hlLabel }: { inv: UblView; source: string | null; hl?: string | null; hlLabel?: string }) {
+export function InvoiceView({ inv, source, hl }: { inv: UblView; source: string | null; hl?: Map<string, string> }) {
   const { t } = useApp();
   const cur = inv.currency;
-  // every field the desk reads carries its anchor; the one being pointed at gets the ring and its label
+  // every field the desk reads carries its anchor; the ones being pointed at get the ring and their label
   const at = (f: string, base?: string) => ({
-    "data-field": f, className: [base, hl === f ? "hl" : ""].filter(Boolean).join(" ") || undefined,
-    "data-label": hl === f ? hlLabel : undefined,
+    "data-field": f, className: [base, hl?.has(f) ? "hl" : ""].filter(Boolean).join(" ") || undefined,
+    "data-label": hl?.get(f),
   });
   const party = (title: string, p: InvoiceParty, who: "seller" | "buyer") => (
     <section className="inv-party">
@@ -137,6 +137,9 @@ export function InvoiceView({ inv, source, hl, hlLabel }: { inv: UblView; source
   );
 }
 
+/** What a part of a check is called: a field's name, or "QR code" for the code as a picture. */
+export const partLabel = (t: (s: string) => string, part: string) => (part === "qr_image" ? t("QR code") : t(FIELD_LABEL[part] ?? part));
+
 /** At most this many PDF pages are drawn as pictures in the review tray; a longer PDF opens in the browser's viewer. */
 const MAX_PAGES = 12;
 
@@ -177,11 +180,11 @@ export function Document({ run, loc, mark }: { run: Run; loc?: Located | null; m
     return () => { live = false; made.forEach((u) => URL.revokeObjectURL(u)); };
   }, [run.id, paged, loc]);
 
-  const spot = mark && loc ? loc.fields[mark.field] : undefined;
-  const label = mark ? t(FIELD_LABEL[mark.field] ?? mark.field) : "";
-  const span = spot && "start" in spot ? spot : null;
-  const boxes = spot && "rects" in spot ? spot : null;
-  const anchor = spot && "anchor" in spot ? spot.anchor : null;
+  // every place the pressed check points at, each with its own label
+  const targets = (mark && loc ? loc.checks[mark.check]?.targets ?? [] : []).map((g) => ({ label: partLabel(t, g.part), spot: g.spot }));
+  const spans = targets.flatMap((g) => ("start" in g.spot ? [{ ...g.spot, label: g.label }] : [])).sort((a, b) => a.start - b.start);
+  const boxes = targets.flatMap((g) => ("rects" in g.spot ? [{ ...g.spot, label: g.label }] : []));
+  const anchors = new Map(targets.flatMap((g) => ("anchor" in g.spot ? [[g.spot.anchor, g.label] as const] : [])));
   // bring the ring into view each time something is pointed at
   useEffect(() => {
     if (!mark) return;
@@ -189,13 +192,27 @@ export function Document({ run, loc, mark }: { run: Run; loc?: Located | null; m
     el?.scrollIntoView({ block: "center", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [mark, text, inv, pages]);
 
-  const showText = (s: string) => span && span.end <= s.length
-    ? <>{s.slice(0, span.start)}<mark className="hl" data-label={label}>{s.slice(span.start, span.end)}</mark>{s.slice(span.end)}</>
-    : s;
+  const showText = (s: string) => {
+    const ok = spans.filter((p, i) => p.end <= s.length && p.start >= (i ? spans[i - 1].end : 0));
+    if (!ok.length) return s;
+    const out: ReactNode[] = [];
+    let at = 0;
+    ok.forEach((p, i) => {
+      out.push(s.slice(at, p.start), <mark key={i} className="hl" data-label={p.label}>{s.slice(p.start, p.end)}</mark>);
+      at = p.end;
+    });
+    out.push(s.slice(at));
+    return <>{out}</>;
+  };
+  const drawBox = (b: { rects: number[][]; label: string }, k: string) => b.rects.map(([x0, y0, x1, y1], j) => (
+    <span key={`${k}${j}`} className="hl" data-label={j === 0 ? b.label : undefined}
+      style={{ left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` }} />
+  ));
+  const image = run.content_type.startsWith("image/");
   return (
     <div ref={box} className={xml && !failed ? "doc doc-inv" : pages ? "doc doc-pages" : "doc"}>
       {/* an XML invoice is shown as an invoice; its source only on request, or if the invoice view cannot be built */}
-      {xml && inv && <InvoiceView inv={inv} source={text} hl={anchor} hlLabel={label} />}
+      {xml && inv && <InvoiceView inv={inv} source={text} hl={anchors} />}
       {xml && failed && text !== null && <pre dir="ltr" className="xml">{text}</pre>}
       {/* the original may be Arabic, English or both: let it pick its own direction */}
       {!xml && text !== null && <pre dir="auto">{showText(text)}</pre>}
@@ -203,15 +220,18 @@ export function Document({ run, loc, mark }: { run: Run; loc?: Located | null; m
         // page boxes are measured from the page's top-left corner, whatever the reading direction
         <div key={u} className="pg" dir="ltr">
           <img src={u} alt={t("Page {n} of {total}: {file}", { n: i + 1, total: pages.length, file: run.filename })} />
-          {boxes && boxes.page === i + 1 && boxes.rects.map(([x0, y0, x1, y1], j) => (
-            <span key={j} className="hl" data-label={j === 0 ? label : undefined}
-              style={{ left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` }} />
-          ))}
+          {boxes.map((b, k) => b.page === i + 1 && drawBox(b, `${k}-`))}
         </div>
       ))}
       {/* open a PDF at the pane's width, without the page sidebar that would shrink it; the viewer's toolbar stays */}
       {url && pdf && !paged && <iframe src={`${url}#navpanes=0&view=FitH`} title={run.filename} />}
-      {url && run.content_type.startsWith("image/") && <img src={url} alt={run.filename} />}
+      {url && image && (
+        // boxes are fractions of the picture, so they sit on a wrapper exactly as big as the picture
+        <div className="pg pg-img" dir="ltr">
+          <img src={url} alt={run.filename} />
+          {boxes.map((b, k) => drawBox(b, `${k}-`))}
+        </div>
+      )}
     </div>
   );
 }

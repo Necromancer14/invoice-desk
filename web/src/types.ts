@@ -24,14 +24,19 @@ export type Spot =
   | { page: number; rects: number[][] }            // PDF: [x0, y0, x1, y1] fractions of the page, top-left origin
   | { anchor: string }                             // XML: the invoice view's data-field
   | { reason: "not_found" | "ambiguous" | "no_text" | "image" };
+/** What one check can point at on the original. `part` is a field name, or "qr_image" for the QR code as a picture.
+ *  `targets` are the real places found (a check with none has nothing to show); `missing` are parts that could not be
+ *  placed, with why. */
+export interface CheckSpot { field: string | null; targets: { part: string; spot: Spot }[]; missing: { part: string; reason: string }[] }
 export interface Located {
   kind: "text" | "pdf" | "pdf_no_text" | "xml" | "image";
   pages: number;
   fields: Record<string, Spot>;
-  checks: Record<string, string>;
+  /** Every check of the run, answered when the invoice opens. A check that is not about anything printed is not listed. */
+  checks: Record<string, CheckSpot>;
 }
-/** What the original should point at: a field, and the check (if any) that asked. */
-export interface Mark { field: string; check?: string; from?: string }
+/** What the original should point at: a check (all of its targets), and which button asked. */
+export interface Mark { check: string; from?: string }
 
 export interface QueueItem {
   id: number; filename: string; created_at: string; seller: string | null; invoice_number: string | null;

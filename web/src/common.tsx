@@ -8,7 +8,8 @@ export interface Ctx {
   refreshCounts: (change?: number) => void;
   /** The Review page knows the exact count from its own list. */
   setQueueCount: (n: number) => void;
-  go: (tab: string, arg?: string) => void;
+  /** Open a page: #/<tab>[/<arg>][?<query>]. */
+  go: (tab: string, arg?: string, query?: string) => void;
 }
 export const AppCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppCtx);

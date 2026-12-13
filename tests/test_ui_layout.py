@@ -212,7 +212,9 @@ def test_dashboard_chart_is_compact_and_has_a_clean_scale():
     assert ".hero-bar" in CSS and 'className="hero-bar"' in dash and dash.index('className="hero-bar"') < dash.index("<OutcomeChart")
     for cls in ('"dc-tick top num"', '"dc-tick mid num"', '"dc-tick zero num"', '"oc-grid top"'):
         assert cls in dash, cls
-    assert re.search(r"\.dc-tick \{[^}]*inset-inline-end: -28px", CSS)           # labels at the inline end, so they mirror in RTL
+    # labels start one equal gap past the inline end of the gridline (mirrors in RTL), the same in both charts
+    assert re.search(r"\.dc-tick \{[^}]*inset-inline-start: calc\(100% \+ var\(--tick-gap\)\)", CSS)
+    assert ".dc-plot, .oc-plot { --tick-gap: 8px; }" in CSS
     assert ".dc-axis > .mid { transform: translateX(-50%); } [dir=\"rtl\"] .dc-axis > .mid { transform: translateX(50%); }" in CSS
     assert "@media (max-width: 1100px) { .dc-axis > .mid { display: none; } }" in CSS  # middle labels are thinned out when narrow
     assert re.search(r"\.headline b \{ font-size: 52px", CSS)

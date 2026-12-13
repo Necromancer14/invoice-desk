@@ -275,6 +275,26 @@ def _verified(grid, version: int, ec: int, mask: int, segs) -> bool:
 
 def read_image(img) -> str | None:
     """The text of the first QR code found in a PIL image, or None."""
+    got = read_image_box(img)
+    return got[0] if got else None
+
+
+def _corners(tl, tr, bl, dim: int, w: int, h: int) -> tuple[float, float, float, float]:
+    """The code's outer edge (without its quiet zone) as (x0, y0, x1, y1), fractions of the image, from the three finder
+    centres the reader measured. A finder's centre is 3.5 modules in from its corner, so the corners follow from the
+    module steps along the top row and down the left column."""
+    span = dim - 7
+    ux, uy = (tr[0] - tl[0]) / span, (tr[1] - tl[1]) / span
+    vx, vy = (bl[0] - tl[0]) / span, (bl[1] - tl[1]) / span
+    pts = [(tl[0] + (c - 3.5) * ux + (r - 3.5) * vx, tl[1] + (c - 3.5) * uy + (r - 3.5) * vy) for c, r in ((0, 0), (dim, 0), (0, dim), (dim, dim))]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    clamp = lambda v: round(min(1.0, max(0.0, v)), 5)  # noqa: E731
+    return clamp(min(xs) / w), clamp(min(ys) / h), clamp(max(xs) / w), clamp(max(ys) / h)
+
+
+def read_image_box(img) -> tuple[str, tuple[float, float, float, float]] | None:
+    """The text of the first QR code found in a PIL image and where it sits, (x0, y0, x1, y1) as fractions of the image
+    (top-left origin), measured from the code's own finder squares; None if there is no code."""
     if max(img.size) > MAX_SIDE:
         img = img.copy()
         img.thumbnail((MAX_SIDE, MAX_SIDE))
@@ -301,8 +321,58 @@ def read_image(img) -> str | None:
             ec, mask = fmt
             segs = _segments(_codewords(grid, version, ec, mask), version, ec)
             if segs and _verified(grid, version, ec, mask, segs):
-                return b"".join(chunk for _, chunk in segs).decode("utf-8", "replace")
+                return b"".join(chunk for _, chunk in segs).decode("utf-8", "replace"), _corners(tl, tr, bl, dim, w, h)
     return None
+
+
+def boxes(blob: bytes, content_type: str) -> list[dict]:
+    """Every QR code in an image file or in the first pages of a PDF, with its place: [{text, page, box}], box being
+    (x0, y0, x1, y1) as fractions of the page or image, top-left origin (page is 1 for an image). Measured, never guessed.
+
+    In a PDF the place of an embedded picture is read from the PDF itself (where the picture is drawn on the page), and
+    the code is read from that picture. A PDF whose code is drawn as shapes, not as a picture, is drawn to an image and
+    the code's place is measured on that, as for a photo or a screenshot. A code that cannot be read is not listed."""
+    from PIL import Image
+    if content_type.startswith("image/"):
+        with Image.open(io.BytesIO(blob)) as img:
+            img.load()
+            got = read_image_box(img)
+        return [dict(text=got[0], page=1, box=got[1])] if got else []
+    if content_type != "application/pdf":
+        return []
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    out: list[dict] = []
+    pdf = pdfium.PdfDocument(blob)
+    for n in range(min(len(pdf), MAX_PDF_PAGES)):
+        page = pdf[n]
+        left, bottom, right, top = page.get_cropbox()
+        w, h = right - left, top - bottom
+        if w <= 0 or h <= 0:
+            continue
+        found = []
+        for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]):
+            try:
+                got = read_image_box(obj.get_bitmap().to_pil())
+                l, b, r, t = obj.get_bounds()
+            except Exception:  # noqa: BLE001 - a picture that cannot be decoded is not a code
+                continue
+            if not got:
+                continue
+            placed = ((l - left) / w, 1 - (t - bottom) / h, (r - left) / w, 1 - (b - bottom) / h)
+            x0, y0, x1, y1 = got[1]
+            if (x1 - x0) * (y1 - y0) >= 0.5:    # the picture is the code (with its quiet margin): the picture's place is the answer
+                box = placed
+            else:                               # a code inside a bigger picture: its own place, put on the page
+                pw, ph = placed[2] - placed[0], placed[3] - placed[1]
+                box = (placed[0] + x0 * pw, placed[1] + y0 * ph, placed[0] + x1 * pw, placed[1] + y1 * ph)
+            found.append(dict(text=got[0], page=n + 1, box=tuple(round(min(1.0, max(0.0, v)), 5) for v in box)))
+        if not found:
+            got = read_image_box(page.render(scale=PDF_SCALE).to_pil())
+            if got:
+                found.append(dict(text=got[0], page=n + 1, box=got[1]))
+        out += found
+    return out
 
 
 def find_in_file(blob: bytes, content_type: str) -> str | None:
