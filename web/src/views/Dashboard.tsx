@@ -43,8 +43,8 @@ const PERIODS = [1, 7, 30, 90] as const;
 type Days = (typeof PERIODS)[number];
 const PERIOD_LABEL: Record<Days, string> = { 1: tk("Today"), 7: tk("7 days"), 30: tk("30 days"), 90: tk("90 days") };
 
-/** A chart point: a calendar day, or for Today an hour, shown in local time. */
-const pointLabel = (iso: string) => (iso.length > 10 ? clock(iso) : day(iso));
+/** A chart point: a calendar day, or for Today an hour of the Riyadh day (the server draws Today in Asia/Riyadh). */
+const pointLabel = (iso: string) => (iso.length > 10 ? clock(iso, "Asia/Riyadh") : day(iso));
 
 const reducedMotion = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return true; } };
 
@@ -157,12 +157,13 @@ function Spark({ values, smooth }: { values: number[]; smooth?: boolean }) {
   const top = Math.max(1, ...values), rtl = isRtl(), n = values.length;
   const xs = values.map((_, i) => { const x = n > 1 ? (i / (n - 1)) * 100 : 100; return rtl ? 100 - x : x; });
   const ys = values.map((v) => SPARK_BASE - (v / top) * (SPARK_BASE - SPARK_TOP));
+  const flat = values.every((v) => v === values[0]);  // no change across the period: a plain line, no area
   const line = n < 2 ? "" : smooth && n > 2 ? monotonePath(xs, ys) : `M${xs.map((x, i) => `${x.toFixed(2)},${ys[i].toFixed(2)}`).join(" L")}`;
   return (
     <div className="spark-wrap">
       <svg className="spark" viewBox={`0 0 100 ${SPARK_H}`} preserveAspectRatio="none" aria-hidden="true">
         <line className="spark-base" x1="0" x2="100" y1={SPARK_BASE} y2={SPARK_BASE} vectorEffect="non-scaling-stroke" />
-        {n > 1 && <path d={`${line}L${xs[n - 1].toFixed(2)},${SPARK_BASE} L${xs[0].toFixed(2)},${SPARK_BASE}Z`} className="spark-area" />}
+        {n > 1 && !flat && <path d={`${line}L${xs[n - 1].toFixed(2)},${SPARK_BASE} L${xs[0].toFixed(2)},${SPARK_BASE}Z`} className="spark-area" />}
         {n > 1 && <path d={line} className="spark-line" vectorEffect="non-scaling-stroke" />}
       </svg>
       {n > 0 && <span className="spark-dot" aria-hidden="true" style={{ left: `${xs[n - 1]}%`, top: `${(ys[n - 1] / SPARK_H) * 100}%` }} />}
@@ -442,7 +443,7 @@ export default function Dashboard() {
               <Delta now={c.auto_approve_rate} before={b.auto_approve_rate} good="up" points /></div>
             <div className="kpis">
               <div className="kpi"><b className="num">{count(s.review_queue)}</b><span>{t("waiting in the review queue")}</span></div>
-              <div className="kpi"><b className="num">{dur(c.avg_time_to_review_s)}</b><span>{t("average time to decide")}</span>
+              <div className="kpi"><b className={`num${c.avg_time_to_review_s == null ? " none" : ""}`}>{c.avg_time_to_review_s == null ? t("no decisions yet") : dur(c.avg_time_to_review_s)}</b><span>{t("average time to decide")}</span>
                 <Delta now={c.avg_time_to_review_s} before={b.avg_time_to_review_s} good="down" small={SMALL.seconds} fmt={durAmount} /></div>
               <div className="kpi"><b className="num">{count(s.human_corrected)}</b><span>{t("fixed by a reviewer")}</span></div>
             </div>

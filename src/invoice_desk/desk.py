@@ -27,6 +27,7 @@ from . import ubl
 from .ubl import UblExtractor, XmlError, check_safe, looks_like_xml
 from .vendors import VendorBook, clean_po, clean_vendor, name_key, po_match, read_csv
 
+RIYADH = timezone(timedelta(hours=3))  # Asia/Riyadh has no daylight saving; "Today" on the dashboard is this calendar day
 SOURCES = ("upload", "evaluation")
 ENGINES = ("classic", "graph")        # how a stored invoice is processed: Desk.process, or the LangGraph review graph
 SAMPLES_DIR = Path(__file__).resolve().parents[2] / "data" / "samples"
@@ -1258,24 +1259,39 @@ class Desk:
         start = end - timedelta(days=days - 1)
         before = start - timedelta(days=days)
         cur, prev = [], []
-        for r in rows:
-            d = date.fromisoformat(r["created_at"][:10])
-            if d >= start:  # a run dated after "today" (a clock set back, a fixed test date) still counts as recent
-                cur.append(r)
-            elif before <= d < start:
-                prev.append(r)
-        # one point a day, or for Today one an hour (UTC, as stored; the portal shows local time)
         if days == 1:
-            keys = [f"{end.isoformat()}T{h:02d}" for h in range(24)]
-            label = lambda k: f"{k}:00:00+00:00"  # noqa: E731
-            width = 13
+            # Today is the calendar day in Riyadh, 00:00 to now, against the same hours yesterday
+            end = self.today or datetime.now(RIYADH).date()
+            start = end
+            day0 = datetime.combine(end, datetime.min.time(), tzinfo=RIYADH)
+            elapsed = max(timedelta(0), min(self._now_dt() - day0, timedelta(days=1)))
+            for r in rows:
+                made = datetime.fromisoformat(r["created_at"])
+                if made >= day0:  # a run after "now" (a fixed test date, a clock set back) still counts as recent
+                    cur.append(r)
+                elif day0 - timedelta(days=1) <= made < day0 - timedelta(days=1) + elapsed:
+                    prev.append(r)
+        else:
+            for r in rows:
+                d = date.fromisoformat(r["created_at"][:10])
+                if d >= start:  # a run dated after "today" (a clock set back, a fixed test date) still counts as recent
+                    cur.append(r)
+                elif before <= d < start:
+                    prev.append(r)
+        # one point a day, or for Today one an hour of the Riyadh day (all 24, the hours still to come stay empty)
+        if days == 1:
+            keys = [(day0 + timedelta(hours=h)).isoformat() for h in range(24)]
+            label = lambda k: k  # noqa: E731
         else:
             keys = [(start + timedelta(days=i)).isoformat() for i in range(days)]
             label = lambda k: k  # noqa: E731
-            width = 10
         series = {k: dict(auto=0, person=0, review=0, rejected=0, value=0.0) for k in keys}
         for r in cur:
-            b = series.get(r["created_at"][:width])
+            if days == 1:
+                k = (day0 + timedelta(hours=(datetime.fromisoformat(r["created_at"]) - day0) // timedelta(hours=1))).isoformat()
+            else:
+                k = r["created_at"][:10]
+            b = series.get(k)
             if b is None:
                 continue
             if r["status"] in self._OUTCOME:
@@ -1299,7 +1315,7 @@ class Desk:
         queue = self.review_queue()  # oldest first
         return dict(days=days, start=start.isoformat(), end=first, current=self._figures(cur), previous=self._figures(prev),
                     series=[dict(day=label(k), **{**v, "value": round(v["value"], 2)}) for k, v in series.items()],
-                    spark=self._spark(rows, days, start, end), queue_value=self._queue_value(rows, start, end),
+                    spark=self._spark(rows, days, start, end), queue_value=self._queue_value(rows, start, end, RIYADH if days == 1 else timezone.utc),
                     top_failing=[dict(rule=k, count=v) for k, v in now_f.most_common(6)],
                     top_rejections=[dict(reason=k, count=v) for k, v in reasons.most_common(6)],
                     waiting=queue[:5], waiting_count=len(queue),
@@ -1318,7 +1334,8 @@ class Desk:
         midnight = lambda d: datetime.combine(d, datetime.min.time(), tzinfo=utc)  # noqa: E731
         now = self._now_dt()
         if days == 1:
-            edges = [(midnight(end) + timedelta(hours=h), midnight(end) + timedelta(hours=h + 1)) for h in range(24)]
+            day0 = datetime.combine(end, datetime.min.time(), tzinfo=RIYADH)
+            edges = [(day0 + timedelta(hours=h), day0 + timedelta(hours=h + 1)) for h in range(24)]
             edges = [(lo, hi) for lo, hi in edges if lo <= now] or edges[:1]
         else:
             size = 7 if days == 90 else 1
@@ -1346,11 +1363,11 @@ class Desk:
                 b[k] = round(b[k], 2)
         return out
 
-    def _queue_value(self, rows: list[dict], start: date, end: date) -> dict:
+    def _queue_value(self, rows: list[dict], start: date, end: date, tz: timezone = timezone.utc) -> dict:
         """SAR value of the open review queue at the end of the period (now, or the end of its last day) and at the end of
         the period before it, which is the start of the first day. The Waiting tile and its change use these two."""
         spans = self._waiting_spans(rows)
-        midnight = lambda d: datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc)  # noqa: E731
+        midnight = lambda d: datetime.combine(d, datetime.min.time(), tzinfo=tz)  # noqa: E731
         return dict(now=self._waiting_at(spans, min(midnight(end) + timedelta(days=1), self._now_dt())),
                     before=self._waiting_at(spans, midnight(start)))
 

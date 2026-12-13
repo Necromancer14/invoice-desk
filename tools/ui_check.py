@@ -518,6 +518,96 @@ def click_to_highlight(page: Page) -> None:
     page.evaluate("localStorage.setItem('id-lang', 'en')")
 
 
+LABEL_JS = """async () => {
+    // for each labelled ring: where its label sits, how much printed ink is under it, and whether it hides until hover
+    const out = [];
+    for (const e of document.querySelectorAll('.rv-doc .pg .hl[data-label]')) {
+        const s = getComputedStyle(e, '::after'), r = e.getBoundingClientRect(), pos = e.dataset.pos;
+        const w = parseFloat(s.width), h = parseFloat(s.height);
+        const mid = (r.top + r.bottom) / 2;
+        const box = pos === 'below' ? [r.left - 2, r.bottom + 4] : pos === 'right' ? [r.right + 6, mid - h / 2]
+            : pos === 'left' ? [r.left - 6 - w, mid - h / 2] : [r.left - 2, r.top - 4 - h];
+        const img = e.closest('.pg').querySelector('img'), at = img.getBoundingClientRect();
+        const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+        const k = img.naturalWidth / at.width;
+        const x0 = Math.max(0, Math.round((box[0] - at.left) * k)), y0 = Math.max(0, Math.round((box[1] - at.top) * k));
+        const x1 = Math.min(c.width, Math.round((box[0] + w - at.left) * k)), y1 = Math.min(c.height, Math.round((box[1] + h - at.top) * k));
+        let dark = 0, all = 0;
+        if (x1 > x0 && y1 > y0) { const d = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+            for (let i = 0; i < d.length; i += 4) { all++; if ((d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10 < 160) dark++; } }
+        const inPage = box[0] >= at.left - 1 && box[0] + w <= at.right + 1 && box[1] >= at.top - 1 && box[1] + h <= at.bottom + 1;
+        out.push({ label: e.dataset.label, pos, ink: all ? dark / all : 1, inPage, opacity: s.opacity });
+    }
+    return out;
+}"""
+
+
+def label_placement(page: Page) -> None:
+    """A highlight label never covers printed text: it sits above, below or in the margin of its ring, inside the page,
+    and when none of those is clear it shows only on hover or focus. Checked on inv-092 (the Total label used to hide the VAT line)
+    in English, Arabic and on a phone."""
+    sign_in(page)
+    load_samples(page, ["inv-092.pdf"])
+    rid = api(page, "GET", "/review/queue")["body"][0]["id"]
+    for name, lang, size in [("desktop", "en", {"width": 1440, "height": 900}), ("Arabic", "ar", {"width": 1440, "height": 900}), ("phone", "en", {"width": 390, "height": 844})]:
+        page.evaluate("l => localStorage.setItem('id-lang', l)", lang)
+        page.set_viewport_size(size)
+        page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
+        if name == "phone":
+            page.wait_for_selector("#rv-tab-checks")
+            page.locator("#rv-tab-checks").click()   # Show on invoice then opens the Document tab by itself
+        btn = page.locator(".rv-ck[data-check=qr-agrees] .rv-show .btn")
+        expect(btn).to_be_visible(timeout=10000)
+        btn.click()
+        expect(page.locator(".rv-doc .pg .hl[data-label]")).to_have_count(2, timeout=5000)
+        page.wait_for_timeout(900)
+        got = page.evaluate(LABEL_JS)
+        check(f"label placement ({name}): both labels have a place", len(got) == 2 and all(g["pos"] for g in got), str(got))
+        check(f"label placement ({name}): no label covers printed text", all(g["pos"] == "hover" or (g["ink"] < 0.006 and g["inPage"]) for g in got), str(got))
+        check(f"label placement ({name}): a label with no clear spot waits for hover", all(g["pos"] != "hover" or g["opacity"] == "0" for g in got), str(got))
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.evaluate("localStorage.setItem('id-lang', 'en')")
+
+
+def dashboard_polish(page: Page) -> None:
+    """The greeting line never starts a line with a separator (1920, 1536, 1366; English and Arabic), Today runs from 00:00,
+    an empty average says so in words, and a flat sparkline has no area."""
+    sign_in(page)
+    load_samples(page, ["inv-006.txt", "inv-009.txt", "inv-012.txt"])
+    page.evaluate("localStorage.setItem('id-period', '1')")
+    for lang in ("en", "ar"):
+        page.evaluate("l => localStorage.setItem('id-lang', l)", lang)
+        for width in (1920, 1536, 1366):
+            page.set_viewport_size({"width": width, "height": 800})
+            page.evaluate("location.hash = '#/dashboard'; location.reload()")
+            page.wait_for_selector(".greet-line")
+            info = page.evaluate("""() => [...document.querySelectorAll('.greet-line > span')].map((e, i, all) => ({
+                before: getComputedStyle(e, '::before').content, after: getComputedStyle(e, '::after').content, last: i === all.length - 1,
+                text: e.textContent.trim().slice(0, 1) }))""")
+            ok = all(x["before"] in ("none", "normal") and x["text"] != "·" and (x["after"] in ("none", "normal") if x["last"] else "·" in x["after"]) for x in info)
+            check(f"subtitle ({lang}, {width}): a separator ends the item before it, none starts a line", ok, str(info))
+        # the empty average
+    page.set_viewport_size({"width": 1440, "height": 900})
+    for lang, words in (("en", "no decisions yet"), ("ar", "لا قرارات بعد")):
+        page.evaluate("l => localStorage.setItem('id-lang', l)", lang)
+        page.evaluate("location.hash = '#/dashboard'; location.reload()")
+        page.wait_for_selector(".kpi")
+        shown = page.locator(".kpi").nth(1).locator("b").inner_text()
+        check(f"empty stat ({lang}): the average says there are no decisions yet", shown == words, shown)
+    page.evaluate("localStorage.setItem('id-lang', 'en')")
+    page.evaluate("location.hash = '#/dashboard'; location.reload()")
+    page.wait_for_selector(".oc-cols")
+    cols = page.locator(".oc-cols > div").count()
+    first = page.locator(".dc-axis span").first.inner_text()
+    last = page.locator(".dc-axis span").last.inner_text()
+    check("Today: one column for each hour of the day", cols == 24, str(cols))
+    check("Today: the axis runs from midnight to 23:00", re.match(r"^(00|12):00", first) is not None and re.match(r"^(23:00|11:00\s?PM)", last) is not None, f"{first} .. {last}")
+    areas = page.evaluate("""() => [...document.querySelectorAll('.tile')].map(t => ({ area: t.querySelectorAll('.spark-area').length, line: t.querySelectorAll('.spark-line').length }))""")
+    check("sparkline: a series that does not change is a plain line, without area", any(a["line"] == 1 and a["area"] == 0 for a in areas), str(areas))
+    check("sparkline: a series that changes keeps its area", any(a["area"] == 1 for a in areas), str(areas))
+
+
 def review_motion(page: Page) -> None:
     """The review screen's motion: the panes settle in, a high-risk check pulses once, the ring draws itself, and an
     approved row shows a check mark and slides out after the decision is saved. Under reduced motion none of it
@@ -1374,7 +1464,7 @@ def kpi_sparklines(page: Page) -> None:
     page.evaluate("localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light')")
 
 
-CHECKS = [kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+CHECKS = [label_placement, dashboard_polish, kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

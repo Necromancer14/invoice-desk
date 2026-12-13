@@ -235,10 +235,29 @@ def test_today_is_drawn_by_the_hour_against_yesterday(desk):
     p = desk.stats("upload", 1)["period"]
     assert (p["days"], p["start"], p["end"]) == (1, "2026-11-05", "2026-11-05")
     assert p["current"]["received"] == 1 and p["previous"]["received"] == 1
-    assert len(p["series"]) == 24 and p["series"][0]["day"] == "2026-11-05T00:00:00+00:00"
-    hour = {x["day"]: x for x in p["series"]}["2026-11-05T09:00:00+00:00"]
+    assert len(p["series"]) == 24 and p["series"][0]["day"] == "2026-11-05T00:00:00+03:00"   # the Riyadh day, 00:00 to 23:00
+    hour = {x["day"]: x for x in p["series"]}["2026-11-05T12:00:00+03:00"]                   # 09:30 UTC is 12:30 in Riyadh
     assert hour["auto"] == 1 and hour["value"] == 1150.0
     assert sum(x["auto"] for x in p["series"]) == 1
+
+
+def test_today_starts_at_riyadh_midnight_and_compares_the_same_hours_yesterday(desk):
+    utc = timezone.utc
+    clock_now = datetime(2026, 11, 5, 9, 0, tzinfo=utc)                                       # 12:00 in Riyadh
+    desk.clock = lambda: clock_now
+    def put(n, at):
+        r = desk.submit("a.txt", GOOD.replace("ACM-2026-0001", f"ACM-2026-{n:04d}").encode(), "text/plain", "r")
+        desk._backdate(r, at)
+    put(11, datetime(2026, 11, 4, 20, 59, tzinfo=utc))   # 23:59 on the 4th in Riyadh: yesterday, after the same hour
+    put(12, datetime(2026, 11, 4, 21, 0, tzinfo=utc))    # 00:00 on the 5th in Riyadh: today
+    put(13, datetime(2026, 11, 4, 5, 0, tzinfo=utc))     # 08:00 yesterday: inside the same hours
+    put(14, datetime(2026, 11, 4, 12, 0, tzinfo=utc))    # 15:00 yesterday: after 12:00, left out of the comparison
+    p = desk.stats("upload", 1)["period"]
+    assert p["current"]["received"] == 1
+    assert p["previous"]["received"] == 1
+    assert p["series"][0]["auto"] == 1 and len(p["series"]) == 24
+    assert all(x["auto"] == 0 for x in p["series"][1:])
+    assert len(p["spark"]) == 13                                                                # 00:00 to 12:00, up to now
 
 
 def test_spark_buckets_follow_the_period_and_add_up(demo):
@@ -253,7 +272,7 @@ def test_spark_buckets_follow_the_period_and_add_up(demo):
         assert round(sum(x["approved"] for x in s), 2) == p["current"]["value"]["approved"]
         assert round(sum(x["rejected"] for x in s), 2) == p["current"]["value"]["rejected"]
         assert all(x["approved"] >= 0 and x["rejected"] >= 0 and x["waiting"] >= 0 for x in s)
-    assert d.stats("upload", 1)["period"]["spark"][0]["at"] == "2026-11-05T00:00:00+00:00"
+    assert d.stats("upload", 1)["period"]["spark"][0]["at"] == "2026-11-05T00:00:00+03:00"
     assert [x["at"] for x in d.stats("upload", 7)["period"]["spark"]][::6] == ["2026-10-30", "2026-11-05"]
     weeks = [x["at"] for x in d.stats("upload", 90)["period"]["spark"]]
     assert weeks[0] == "2026-08-08" and weeks[-1] == "2026-10-30" and weeks[-2] == "2026-10-23"   # 7-day buckets ending today
@@ -284,7 +303,7 @@ def test_waiting_value_is_the_open_queue_at_the_end_of_each_bucket(desk):
     assert p["queue_value"] == {"now": 1150.0, "before": 0}
     assert [x["received"] for x in p["spark"]] == [0, 0, 0, 0, 1, 0, 1]
     hours = desk.stats("upload", 1)["period"]["spark"]
-    assert hours[7]["waiting"] == 0 and hours[8]["waiting"] == 1150.0 and hours[23]["waiting"] == 1150.0
+    assert hours[10]["waiting"] == 0 and hours[11]["waiting"] == 1150.0 and hours[23]["waiting"] == 1150.0   # 08:00 UTC is 11:00 in Riyadh
 
 
 def test_weekly_buckets_cut_the_oldest_to_the_period(desk):

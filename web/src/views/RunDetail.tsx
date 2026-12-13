@@ -3,6 +3,7 @@ import { api, fileBlobUrl } from "../api";
 import type { Fields, Located, Mark, PoStatus, RunDetail as Run, TimelineEvent } from "../types";
 import { reducedMotion } from "../motion";
 import { reason } from "../reasons";
+import { placeLabels } from "../labelPlace";
 import { CheckMark, FIELD_LABEL, StatusPill, can, money, num, pct, tk, useApp, when } from "../common";
 import { MODE_LABEL, REC_SHORT } from "./Copilot";
 
@@ -192,6 +193,19 @@ export function Document({ run, loc, mark }: { run: Run; loc?: Located | null; m
     el?.scrollIntoView({ block: "center", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [mark, text, inv, pages]);
 
+  // put each label where it covers nothing; again when a page picture arrives or the pane changes size
+  const place = () => { if (box.current) placeLabels(box.current); };
+  useEffect(() => {
+    place();
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let id = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(id); id = requestAnimationFrame(place); });
+    ro.observe(el);
+    return () => { cancelAnimationFrame(id); ro.disconnect(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mark, text, inv, pages, url]);
+
   const showText = (s: string) => {
     const ok = spans.filter((p, i) => p.end <= s.length && p.start >= (i ? spans[i - 1].end : 0));
     if (!ok.length) return s;
@@ -205,12 +219,12 @@ export function Document({ run, loc, mark }: { run: Run; loc?: Located | null; m
     return <>{out}</>;
   };
   const drawBox = (b: { rects: number[][]; label: string }, k: string) => b.rects.map(([x0, y0, x1, y1], j) => (
-    <span key={`${k}${j}`} className="hl" data-label={j === 0 ? b.label : undefined}
+    <span key={`${k}${j}`} className="hl" data-label={j === 0 ? b.label : undefined} role={j === 0 ? "img" : undefined} aria-label={j === 0 ? b.label : undefined} aria-hidden={j === 0 ? undefined : true}
       style={{ left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` }} />
   ));
   const image = run.content_type.startsWith("image/");
   return (
-    <div ref={box} className={xml && !failed ? "doc doc-inv" : pages ? "doc doc-pages" : "doc"}>
+    <div ref={box} onLoadCapture={place} className={xml && !failed ? "doc doc-inv" : pages ? "doc doc-pages" : "doc"}>
       {/* an XML invoice is shown as an invoice; its source only on request, or if the invoice view cannot be built */}
       {xml && inv && <InvoiceView inv={inv} source={text} hl={anchors} />}
       {xml && failed && text !== null && <pre dir="ltr" className="xml">{text}</pre>}

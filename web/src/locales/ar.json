@@ -734,6 +734,7 @@
   "Invoices received per hour today, by outcome": "الفواتير المستلمة اليوم بالساعة حسب النتيجة",
   "Waiting for review value": "قيمة ما ينتظر المراجعة",
   "average time to decide": "متوسط وقت اتخاذ القرار",
+  "no decisions yet": "لا قرارات بعد",
   "Open the review queue": "فتح قائمة المراجعة",
   "Nothing is waiting. The review queue is clear.": "لا شيء ينتظر. قائمة المراجعة فارغة.",
   "Open {name}": "فتح {name}",
