@@ -115,6 +115,13 @@ def _lines(rng: random.Random, big: bool) -> list[dict]:
 
 def invoice(rng: random.Random, kind: str, vendor: dict, number: str, issue: date, arabic: bool) -> str:
     """The text of one invoice. `vendor`: name_en, name_ar, vat_number, iban."""
+    return render(draft(rng, kind, vendor, number, arabic), issue)
+
+
+def draft(rng: random.Random, kind: str, vendor: dict, number: str, arabic: bool) -> dict:
+    """Every random choice behind one invoice, as plain JSON, without its dates. render(draft, issue) writes the text for
+    any issue date, so the demo snapshot can move an invoice to another day and get exactly what the generator would have
+    written for that day."""
     lines = _lines(rng, kind == "high_value")
     sub = round(sum(x["total"] for x in lines), 2)
     vat = round(sub * 0.15, 2)
@@ -134,11 +141,21 @@ def invoice(rng: random.Random, kind: str, vendor: dict, number: str, issue: dat
     seller = vendor["name_ar"] if arabic else vendor["name_en"]
     buyer_en, buyer_ar = rng.choice(BUYERS)
     buyer_vat = _vat(rng) if rng.random() < 0.6 else None
-    due = issue + timedelta(days=30)
     q_total = total + 250.0 if kind == "qr_mismatch" else total
-    payload = qr.encode(seller, vat_no, f"{issue.isoformat()}T09:30:00Z", q_total, vat)
+    return dict(number=number, arabic=arabic, lines=lines, sub=sub, vat=vat, total=total, vat_no=vat_no, cur=cur,
+                iban=printed_iban, seller=seller, buyer_en=buyer_en, buyer_ar=buyer_ar, buyer_vat=buyer_vat, q_total=q_total,
+                arabic_digits=bool(arabic and rng.random() < 0.5))
+
+
+def render(d: dict, issue: date) -> str:
+    """The text of the invoice a draft describes, issued on `issue` and due 30 days later."""
+    number, arabic, lines, sub, vat, total = d["number"], d["arabic"], d["lines"], d["sub"], d["vat"], d["total"]
+    vat_no, cur, printed_iban, seller = d["vat_no"], d["cur"], d["iban"], d["seller"]
+    buyer_en, buyer_ar, buyer_vat = d["buyer_en"], d["buyer_ar"], d["buyer_vat"]
+    due = issue + timedelta(days=30)
+    payload = qr.encode(seller, vat_no, f"{issue.isoformat()}T09:30:00Z", d["q_total"], vat)
     if arabic:
-        n = _ar if rng.random() < 0.5 else (lambda s: s)
+        n = _ar if d["arabic_digits"] else (lambda s: s)
         dmy = lambda d: n(f"{d.day:02d}/{d.month:02d}/{d.year}")  # noqa: E731
         money = lambda x: n(f"{x:,.2f}")  # noqa: E731
         cur_ar = "ر.س" if cur == "SAR" else cur
@@ -194,8 +211,9 @@ def history(end: datetime, rng: random.Random, days: int, at, taken: dict[int, i
                 approve = rng.random() < 0.3
             else:
                 approve = True
+            dr = draft(rng, kind, vendor, number, arabic)
             out.append(dict(
-                file=f"{number}.txt", blob=invoice(rng, kind, vendor, number, issue, arabic).encode("utf-8"), kind=kind, at=at(back),
+                file=f"{number}.txt", blob=render(dr, issue).encode("utf-8"), draft=dr, issue=issue.isoformat(), kind=kind, at=at(back),
                 decide=dict(decision="approve" if approve else "reject", actor=reviewers[n % 2],
                             note="" if approve else f"Rejected: {LABEL.get(kind, kind)}",
                             unreadable_note="Rejected: could not be read. Asked the vendor for a clearer copy.",

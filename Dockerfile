@@ -11,8 +11,10 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DEMO_MODE=1
 # The live demo runs the LangGraph engine and the LangChain copilot stack. LangSmith tracing is not enabled.
 # The desk database and the graph checkpoints (desk.sqlite.graph, made next to it) live in /app/state, which the
-# app user can write. They reset when the container is replaced.
-ENV INVOICE_DESK_ENGINE=graph INVOICE_DESK_COPILOT_STACK=langchain INVOICE_DESK_DB=/app/state/desk.sqlite
+# app user can write. They reset when the container is replaced (Render's free disk does not outlive the container), so
+# INVOICE_DESK_EPHEMERAL=1 makes the demo note say "Resets on restart". The demo's finished history ships in data/
+# (demo_snapshot.json.gz, built by tools/build_demo_snapshot.py and committed) and is loaded at the first sign-in.
+ENV INVOICE_DESK_ENGINE=graph INVOICE_DESK_COPILOT_STACK=langchain INVOICE_DESK_DB=/app/state/desk.sqlite INVOICE_DESK_EPHEMERAL=1
 RUN useradd -m -u 1000 app
 WORKDIR /app
 COPY pyproject.toml ./

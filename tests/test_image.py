@@ -27,6 +27,13 @@ def test_image_selects_the_graph_engine_and_langchain_copilot():
     assert env["DEMO_MODE"] == "1"
 
 
+def test_image_says_its_data_resets_and_ships_the_demo_snapshot():
+    assert env_of(DOCKERFILE)["INVOICE_DESK_EPHEMERAL"] == "1"
+    assert re.search(r"^COPY data \./data$", DOCKERFILE, flags=re.M)                  # data/demo_snapshot.json.gz goes with it
+    assert (ROOT / "data" / "demo_snapshot.json.gz").is_file()
+    assert "data" not in (ROOT / ".dockerignore").read_text().split()
+
+
 def test_image_installs_the_extras_the_graph_and_copilot_need():
     m = re.search(r'pip install -e "\.\[([^\]]+)\]"', DOCKERFILE)
     assert m and set(m.group(1).split(",")) >= {"claude", "graph", "langchain"}

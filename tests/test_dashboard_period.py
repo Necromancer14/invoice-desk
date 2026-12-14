@@ -10,7 +10,28 @@ from invoice_desk.api import create_app
 from invoice_desk.desk import Desk, DeskError
 from invoice_desk.evaluation import SAMPLES
 from invoice_desk.samples import DEMO_REVIEWERS, DEMO_SET, demo_plan, load_answers, sample_bytes
+from invoice_desk.db import dumps, loads
 from conftest import GOOD, TODAY
+
+
+def backdate(desk, rid: int, at: datetime, decided_after: timedelta | None = None) -> None:
+    """Test helper: make a run, its trace and its audit rows look as if it was received at `at`. The app never does this
+    (a run's created_at is set when it is stored); the tests use it to build a run on a given day quickly."""
+    r = desk.db.one("SELECT created_at, decided_at, trace FROM runs WHERE id=?", (rid,))
+    shift = at - datetime.fromisoformat(r["created_at"])
+
+    def moved(stamp):
+        return (datetime.fromisoformat(stamp) + shift).isoformat(timespec="seconds") if stamp else stamp
+    human = min(at + decided_after, desk._now_dt()).isoformat(timespec="seconds") if decided_after is not None else None
+    trace = loads(r["trace"], []) or []
+    for step in trace:
+        step["at"] = human if human and step.get("step") == "human review" else moved(step.get("at"))
+    decided = human or moved(r["decided_at"])
+    desk.db.run("UPDATE runs SET created_at=?, updated_at=?, decided_at=?, trace=? WHERE id=?",
+                (at.isoformat(timespec="seconds"), decided or at.isoformat(timespec="seconds"), decided, dumps(trace), rid))
+    for a in desk.db.all("SELECT id, ts, action FROM audit WHERE target=? AND (action LIKE 'run.%' OR action LIKE 'review.%')", (str(rid),)):
+        desk.db.run("UPDATE audit SET ts=? WHERE id=?", (human if human and a["action"].startswith("review.") else moved(a["ts"]), a["id"]))
+
 
 END = datetime(2026, 11, 5, tzinfo=timezone.utc)
 NOW = datetime(2026, 11, 5, 15, 0, tzinfo=timezone.utc)
@@ -229,9 +250,9 @@ def test_due_soon_counts_approved_invoices_due_within_a_week(desk):
 
 def test_today_is_drawn_by_the_hour_against_yesterday(desk):
     today = desk.submit("a.txt", GOOD.encode(), "text/plain", "r")
-    desk._backdate(today, datetime(2026, 11, 5, 9, 30, tzinfo=timezone.utc))
+    backdate(desk,today, datetime(2026, 11, 5, 9, 30, tzinfo=timezone.utc))
     yesterday = desk.submit("b.txt", GOOD.replace("ACM-2026-0001", "ACM-2026-0002").encode(), "text/plain", "r")
-    desk._backdate(yesterday, datetime(2026, 11, 4, 15, 0, tzinfo=timezone.utc))
+    backdate(desk,yesterday, datetime(2026, 11, 4, 15, 0, tzinfo=timezone.utc))
     p = desk.stats("upload", 1)["period"]
     assert (p["days"], p["start"], p["end"]) == (1, "2026-11-05", "2026-11-05")
     assert p["current"]["received"] == 1 and p["previous"]["received"] == 1
@@ -247,7 +268,7 @@ def test_today_starts_at_riyadh_midnight_and_compares_the_same_hours_yesterday(d
     desk.clock = lambda: clock_now
     def put(n, at):
         r = desk.submit("a.txt", GOOD.replace("ACM-2026-0001", f"ACM-2026-{n:04d}").encode(), "text/plain", "r")
-        desk._backdate(r, at)
+        backdate(desk,r, at)
     put(11, datetime(2026, 11, 4, 20, 59, tzinfo=utc))   # 23:59 on the 4th in Riyadh: yesterday, after the same hour
     put(12, datetime(2026, 11, 4, 21, 0, tzinfo=utc))    # 00:00 on the 5th in Riyadh: today
     put(13, datetime(2026, 11, 4, 5, 0, tzinfo=utc))     # 08:00 yesterday: inside the same hours
@@ -293,9 +314,9 @@ def test_waiting_value_is_the_open_queue_at_the_end_of_each_bucket(desk):
     utc = timezone.utc
     first = desk.submit("a.txt", GOOD.encode(), "text/plain", "r")
     desk.review(first, "approve", "noura")
-    desk._backdate(first, datetime(2026, 11, 3, 10, 0, tzinfo=utc), timedelta(hours=30))   # waited from 3 Nov 10:00 to 4 Nov 16:00
+    backdate(desk,first, datetime(2026, 11, 3, 10, 0, tzinfo=utc), timedelta(hours=30))   # waited from 3 Nov 10:00 to 4 Nov 16:00
     second = desk.submit("b.txt", GOOD.replace("ACM-2026-0001", "ACM-2026-0002").encode(), "text/plain", "r")
-    desk._backdate(second, datetime(2026, 11, 5, 8, 0, tzinfo=utc))                          # still waiting
+    backdate(desk,second, datetime(2026, 11, 5, 8, 0, tzinfo=utc))                          # still waiting
     p = desk.stats("upload", 7)["period"]
     by_day = {x["at"]: x["waiting"] for x in p["spark"]}
     assert by_day == {"2026-10-30": 0, "2026-10-31": 0, "2026-11-01": 0, "2026-11-02": 0, "2026-11-03": 1150.0,
@@ -309,9 +330,9 @@ def test_waiting_value_is_the_open_queue_at_the_end_of_each_bucket(desk):
 def test_weekly_buckets_cut_the_oldest_to_the_period(desk):
     utc = timezone.utc
     near = desk.submit("a.txt", GOOD.encode(), "text/plain", "r")
-    desk._backdate(near, datetime(2026, 11, 4, 9, 0, tzinfo=utc))
+    backdate(desk,near, datetime(2026, 11, 4, 9, 0, tzinfo=utc))
     far = desk.submit("b.txt", GOOD.replace("ACM-2026-0001", "ACM-2026-0002").encode(), "text/plain", "r")
-    desk._backdate(far, datetime(2026, 8, 10, 9, 0, tzinfo=utc))
+    backdate(desk,far, datetime(2026, 8, 10, 9, 0, tzinfo=utc))
     s = desk.stats("upload", 90)["period"]["spark"]
     assert len(s) == 13 and (s[0]["at"], s[-1]["at"]) == ("2026-08-08", "2026-10-30")
     assert (s[0]["received"], s[-1]["received"], sum(x["received"] for x in s)) == (1, 1, 2)
@@ -353,8 +374,7 @@ def test_api_demo_load_with_history(auth):
     c = TestClient(create_app(d, auth, rate_limit=1000))
     r = {"Authorization": "Bearer " + c.post("/api/auth/demo", json={"role": "reviewer"}).json()["token"]}
     body = c.post("/api/samples/demo", headers=r).json()
-    planned = demo_plan(datetime.combine(TODAY, datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc))
-    assert len(body["welcome"]) == 20 and len(body["ids"]) == len(planned) > 250
+    assert len(body["welcome"]) == 20 and len(body["ids"]) > 250       # from the snapshot: 90 days of history and the welcome set
     assert set(body["welcome"]) <= set(body["ids"])
     assert d.stats("upload")["review_queue"] == 6
     assert d.activity(1)[0]["action"] == "demo.samples"

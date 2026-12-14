@@ -57,7 +57,7 @@ const WAKE_SAY_SO_MS = 3_000;
  * browser also waits for this page itself, before any of this code runs.
  */
 function useHealth(attempt: number) {
-  const [health, setHealth] = useState<{ demo: boolean; inMemory: boolean; engine: string } | null>(null);
+  const [health, setHealth] = useState<{ demo: boolean; resetsOnRestart: boolean; engine: string } | null>(null);
   const [state, setState] = useState<"checking" | "waking" | "failed">("checking");
   const [waited, setWaited] = useState(0);
   useEffect(() => {
@@ -75,7 +75,7 @@ function useHealth(attempt: number) {
         const cut = window.setTimeout(() => ctrl.abort(), 15_000);
         try {
           const r = await fetch("/api/health", { signal: ctrl.signal, cache: "no-store" });
-          if (r.ok) { const h = await r.json(); if (!stop) { setHealth({ demo: !!h.demo, inMemory: !!h.in_memory, engine: typeof h.engine === "string" ? h.engine : "" }); } return; }
+          if (r.ok) { const h = await r.json(); if (!stop) { setHealth({ demo: !!h.demo, resetsOnRestart: !!(h.resets_on_restart ?? h.in_memory), engine: typeof h.engine === "string" ? h.engine : "" }); } return; }
         } catch { /* asleep, starting or offline: ask again */ } finally { window.clearTimeout(cut); }
         if (Date.now() - started >= WAKE_GIVE_UP_MS) { if (!stop) setState("failed"); return; }
         await new Promise((res) => setTimeout(res, 3000));
@@ -226,8 +226,8 @@ export default function App() {
     { id: "out", label: tk("Sign out"), icon: "logout" as const, run: logout },
   ];
   const demoNote = health.demo && (route.tab === "dashboard" || route.tab === "intake") && (
-    // "Resets on restart" is only true when the database lives in memory
-    <p className="demo-note" role="note">{health.inMemory ? t("Demo with sample data, sample history spread over 90 days. Resets on restart. Do not upload real invoices.") : t("Demo with sample data, sample history spread over 90 days. Do not upload real invoices.")}</p>
+    // "Resets on restart" is true when the database lives in memory, or on a host whose disk is replaced with the container
+    <p className="demo-note" role="note">{health.resetsOnRestart ? t("Demo with sample data, sample history spread over 90 days. Resets on restart. Do not upload real invoices.") : t("Demo with sample data, sample history spread over 90 days. Do not upload real invoices.")}</p>
   );
 
   return (

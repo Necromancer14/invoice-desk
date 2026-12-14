@@ -1497,7 +1497,61 @@ def engine_label(page: Page) -> None:
     page.evaluate("localStorage.setItem('id-lang', 'en')")
 
 
-CHECKS = [engine_label, label_placement, dashboard_polish, kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
+RECEIVED_JS = """() => {
+    const tile = [...document.querySelectorAll('.tile')].find(e => e.querySelector('.tile-label')?.textContent.trim() === 'Invoices received');
+    const v = tile && tile.querySelector('.tile-value');
+    return v ? v.textContent : null;
+}"""
+
+
+def record_received(page: Page, seconds: float = 10, every_ms: int = 500) -> list[tuple[float, int | None]]:
+    """The 7-day "Invoices received" figure on screen, every `every_ms` for `seconds`: [(seconds since the start, value or None)].
+    None is the skeleton (no figure drawn yet)."""
+    out: list[tuple[float, int | None]] = []
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        text = page.evaluate(RECEIVED_JS)
+        digits = re.sub(r"\D", "", text or "")
+        out.append((round(time.time() - t0, 1), int(digits) if digits else None))
+        page.wait_for_timeout(every_ms)
+    return out
+
+
+def judge_received(name: str, series: list[tuple[float, int | None]], expected: int | None) -> None:
+    shown = [v for _, v in series if v is not None]
+    first = next((t for t, v in series if v is not None), None)
+    check(f"{name}: a figure is drawn within 5 s", first is not None and first <= 5, f"first figure at {first}s, series {series}")
+    drops = [(a, b) for a, b in zip(shown, shown[1:]) if b < a]
+    check(f"{name}: 'Invoices received' (7 days) never decreases", not drops, f"drops {drops}, series {series}")
+    gone = [t for (t, v), (_, w) in zip(series, series[1:]) if v is not None and w is None]
+    check(f"{name}: the figure never goes back to the skeleton", not gone, str(series))
+    check(f"{name}: it ends on the real 7-day count", bool(shown) and shown[-1] == expected, f"{shown[-1:]} vs {expected}")
+    settled = shown[-4:]
+    check(f"{name}: it has stopped moving by the end", len(set(settled)) == 1, str(series))
+
+
+def received_never_drops(page: Page) -> None:
+    """The first demo sign-in (on a fresh server this is the real first load) and "Load sample invoices" after a reset: the
+    7-day "Invoices received" figure is recorded every 500 ms for 10 s. It must not decrease, must not fall back to the
+    skeleton, must be drawn within 5 s, and must end on the server's own count. The server's count is read at the end."""
+    page.goto(BASE)
+    page.evaluate("() => { localStorage.setItem('id-lang', 'en'); localStorage.setItem('id-theme', 'light'); localStorage.setItem('id-period', '7'); }")
+    page.goto(BASE)
+    page.locator(".roles button").nth(0).click()
+    first = record_received(page)
+    expected = api(page, "GET", "/stats?source=upload&days=7")["body"]["period"]["current"]["received"]
+    judge_received("first sign-in", first, expected)
+    api(page, "POST", "/admin/reset", {})
+    page.reload()
+    expect(page.locator(".welcome")).to_be_visible()
+    page.get_by_role("button", name="Load sample invoices").click()
+    second = record_received(page)
+    judge_received("load sample invoices", second, api(page, "GET", "/stats?source=upload&days=7")["body"]["period"]["current"]["received"])
+    s = api(page, "GET", "/stats?source=upload&days=7")["body"]
+    check("nothing is left queued or processing", s["by_status"]["queued"] + s["by_status"]["processing"] == 0, str(s["by_status"]))
+
+
+CHECKS = [received_never_drops, engine_label, label_placement, dashboard_polish, kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
           vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
 
 if __name__ == "__main__":

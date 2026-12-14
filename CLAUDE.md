@@ -22,7 +22,7 @@ npm --prefix web run typecheck    # TypeScript check
 npm --prefix web run build        # frontend build; commit the rebuilt web/dist
 node tools/check_i18n.mjs         # every t()/tk() key has Arabic
 ```
-For changes to the portal, also run the browser checks against a fresh server (`py -m uvicorn invoice_desk.api:app --port 8000`, restarted after Python changes):
+For changes to the portal, also run the browser checks against a fresh server (`py -m uvicorn invoice_desk.api:app --port 8000`, restarted after Python changes). Start it with `INVOICE_DESK_NOW=2026-11-06T12:00:00Z` so the checks do not depend on the hour (the Today chart has one point in the first hour of the Riyadh day):
 ```bash
 py tools/ui_check.py              # behaviour: directions, badge, waking screen, error messages, uploads
 py tools/a11y_check.py            # axe-core on every page in English/Arabic, light/dark, plus keyboard checks
@@ -63,7 +63,11 @@ src/invoice_desk/        Python package (installed from src/ via pyproject.toml)
   db.py                  Thin SQLite wrapper and table schema.
   auth.py                HMAC-signed tokens; roles viewer < reviewer < admin; demo login.
   evaluation.py          Scores reader + rules against data/samples/answers.json.
-  samples.py             Lists/serves the bundled sample invoices.
+  samples.py             Lists/serves the bundled sample invoices; demo_plan() (generated history via demo_history.py).
+  demo_snapshot.py       The demo's finished history (data/demo_snapshot.json.gz): build(), materialize() (moves dates by
+                         whole weeks), insert() in one transaction, fingerprint(). Rebuild with
+                         `py tools/build_demo_snapshot.py` whenever rules, vendors, the reader or the generator change;
+                         tests/test_demo_snapshot.py fails until you do.
   vendors.py             Vendor name matching (normalise + score), IBAN mod-97, PO matching, CSV parsing.
   qr.py                  ZATCA-style TLV QR encode/decode.  qrscan.py: reads QR codes from images and PDF pages.
   textnorm.py            Arabic digits, numbers, dates.  hijri.py + hijri_table.py: Umm al-Qura dates
@@ -120,6 +124,7 @@ Environment variables:
 - `INVOICE_DESK_SECRET`: token signing secret (random per process if unset).
 - `INVOICE_DESK_ALLOW_LOCAL=1`: enables the Ollama (local model) provider.
 - `INVOICE_DESK_AUTOCREATE=0`: skip building the module-level `app` (used by tests).
+- `INVOICE_DESK_NOW`: an ISO moment (`2027-03-01T12:00:00Z`) that every Desk without its own clock starts at, then runs at real speed; unset or `real` is the real clock. `tests/conftest.py` defaults it to 2026-11-06T12:00:00Z, so no test reads the machine's date. Run the suite as another day with `INVOICE_DESK_NOW=2027-03-01T12:00:00Z py -m pytest`.
 
 Docker: `docker compose up --build`, then open http://localhost:7860.
 

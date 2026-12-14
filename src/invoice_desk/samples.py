@@ -42,7 +42,8 @@ DEMO_REVIEWERS = ("noura", "faisal")
 HISTORY_DAYS = 90  # the demo's history reaches back this many days, so 7 and 30 days both have a period before them
 
 
-def demo_plan(end: datetime, now: datetime, history: bool = True, seed: int = 7, root: Path = SAMPLES) -> list[dict]:
+def demo_plan(end: datetime, now: datetime, history: bool = True, seed: int = 7, root: Path = SAMPLES,
+              days: int = HISTORY_DAYS) -> list[dict]:
     """The demo load in date order: a generated history of 3 to 8 invoices a working day over the 90 days ending at `end`
     (see demo_history.py; each item carries its own `blob`), and the welcome set of real samples over the last 7 days with
     the invoices that go to review in the last 2. Each item: file, at (UTC), and for history a decision a demo reviewer
@@ -65,7 +66,7 @@ def demo_plan(end: datetime, now: datetime, history: bool = True, seed: int = 7,
     plan: list[dict] = []
     if history:
         # day 89 before today is the first day of a 90-day window that ends today
-        plan += demo_history.history(end, rng, HISTORY_DAYS, at, Counter(welcome.values()), root)
+        plan += demo_history.history(end, rng, days, at, Counter(welcome.values()), root)
     for name in DEMO_SET:
         plan.append(dict(file=name, at=at(welcome[name]), decide=None))
     plan.sort(key=lambda p: p["at"])

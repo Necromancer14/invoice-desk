@@ -38,7 +38,7 @@ Two parts: the code on GitHub, and a live demo anyone can click. Both are free.
 5. Wait for the build (a few minutes). Open the Space URL, pick a role, press **Upload invoices** then **Load 12 text samples**.
 6. Put the Space URL in the GitHub repo's **Website** field and in your LinkedIn Featured section.
 
-Free Spaces go to sleep when idle and restart on the next visit; the data resets each time, which is fine for a demo.
+Free Spaces go to sleep when idle and restart on the next visit; the data resets each time, which is fine for a demo. The image sets `INVOICE_DESK_EPHEMERAL=1` so the demo note says "Resets on restart" even though the database is a file. On each cold start the first demo sign-in loads the history from `data/demo_snapshot.json.gz` (a second or two) instead of reading every invoice again. `INVOICE_DESK_NO_SNAPSHOT=1` forces the slow path; `INVOICE_DESK_WORKERS` sets the number of background workers (default 2).
 
 ## What visitors can do without a key
 

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, demo_snapshot
 from .auth import Auth, AuthError, allows
 from .db import dumps, loads
 from .desk import MAX_BYTES, Desk, DeskError
@@ -95,7 +95,8 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     """eval_transport: an httpx transport for the AI evaluation's provider calls (tests use a fake one).
     agent_transport: the same for the review copilot's Gemini calls, in the review panel and its evaluation.
     demo_autoload: in demo mode, the first demo sign-in loads the welcome sample set if there are no runs yet."""
-    desk = desk or Desk(os.environ.get("INVOICE_DESK_DB", ":memory:"), seed_vendors=True)
+    desk = desk or Desk(os.environ.get("INVOICE_DESK_DB", ":memory:"), seed_vendors=True,
+                        workers=max(1, int(os.environ.get("INVOICE_DESK_WORKERS") or 2)))
     auth = auth or Auth()
     limiter = RateLimiter(rate_limit)
     app = FastAPI(title="invoice-desk", version=__version__,
@@ -121,10 +122,37 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
     # ---------------------------------------------------------------- session
     @app.get("/api/health")
     def health():
-        return dict(ok=True, version=__version__, demo=auth.demo, in_memory=desk.db.in_memory, engine=desk.engine)
+        # resets_on_restart: the data is gone after a restart. True for an in-memory database, and for a host whose disk is
+        # replaced with the container (INVOICE_DESK_EPHEMERAL=1, set in the Dockerfile)
+        ephemeral = desk.db.in_memory or os.environ.get("INVOICE_DESK_EPHEMERAL", "").strip() in ("1", "true", "yes")
+        return dict(ok=True, version=__version__, demo=auth.demo, in_memory=desk.db.in_memory, engine=desk.engine,
+                    resets_on_restart=ephemeral)
+
+    def load_demo_data(actor: str, history: bool) -> tuple[list[int], list[int]]:
+        """The demo's invoices: the stored snapshot when it fits this database (finished rows in one transaction, only the
+        review queue goes through the engine), otherwise the plan through the engine. Returns (run ids, welcome set ids)."""
+        loaded = None if os.environ.get("INVOICE_DESK_NO_SNAPSHOT") == "1" else demo_snapshot.load(desk, actor, history)
+        if loaded is not None:
+            return loaded["ids"], loaded["welcome"]
+        plan = demo_plan(datetime.combine(desk._today(), datetime.min.time(), tzinfo=timezone.utc), desk._now_dt(), history)
+        ids = desk.load_demo(actor, plan, sample_bytes)
+        return ids, [rid for rid, p in zip(ids, plan) if p["file"] in DEMO_SET]
 
     first_visit = threading.Lock()
     app.state.demo_autoloaded = not (demo_autoload and auth.demo)  # True means: nothing to do (or already done)
+
+    if not app.state.demo_autoloaded:
+        def warm_up() -> None:
+            """Before the first visitor signs in: read the snapshot and, under the graph engine, import LangGraph and open the
+            checkpointer, which take seconds on a small host and would otherwise be paid by the first sign-in."""
+            try:
+                demo_snapshot.read()
+                if desk.engine == "graph":
+                    desk._cp()
+                    desk._graph()
+            except Exception:  # noqa: BLE001 - only a head start; the first use does the same work and reports any error
+                pass
+        threading.Thread(target=warm_up, name="warm-up", daemon=True).start()
 
     def autoload_demo() -> None:
         """Once per process, in demo mode only: an empty database gets the welcome set so the first visitor sees a full
@@ -137,8 +165,7 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
             app.state.demo_autoloaded = True
             if desk.db.one("SELECT id FROM runs LIMIT 1"):
                 return
-            plan = demo_plan(datetime.combine(desk._today(), datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc), True)
-            ids = desk.load_demo("system", plan, sample_bytes)
+            ids, _ = load_demo_data("system", True)
             desk.audit("system", "demo.samples", "", f"{len(ids)} sample invoices loaded on the first visit")
 
     @app.post("/api/auth/demo")
@@ -400,9 +427,7 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
         dated over the last 7 days) and, unless body says history: false, a sample history over the 90 days before."""
         limiter.check(request.client.host if request.client else "local")
         history = (body or {}).get("history", True) is not False
-        plan = demo_plan(datetime.combine(desk._today(), datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc), history)
-        ids = desk.load_demo(user["sub"], plan, sample_bytes)
-        welcome = [rid for rid, p in zip(ids, plan) if p["file"] in DEMO_SET]
+        ids, welcome = load_demo_data(user["sub"], history)
         desk.audit(user["sub"], "demo.samples", "", f"{len(ids)} sample invoices loaded")
         return dict(ids=ids, welcome=welcome)
 

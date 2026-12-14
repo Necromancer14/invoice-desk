@@ -83,6 +83,24 @@ def utc_stamp(moment: datetime | None = None) -> str:
     return (moment or datetime.now(timezone.utc)).isoformat(timespec="seconds")
 
 
+_PIN: tuple[datetime, float, str] | None = None
+
+
+def pinned_clock() -> Callable[[], datetime] | None:
+    """INVOICE_DESK_NOW=2027-03-01T12:00:00Z makes every Desk without its own clock start at that moment and then run
+    at the real speed (so ordering and durations still work, but the date no longer depends on the machine). Unset, empty
+    or "real": the real clock. Used by the tests and by the browser checks, so neither depends on the hour or the day."""
+    global _PIN
+    raw = (os.environ.get("INVOICE_DESK_NOW") or "").strip()
+    if not raw or raw.lower() == "real":
+        return None
+    if _PIN is None or _PIN[2] != raw:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        _PIN = (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc), time.monotonic(), raw)
+    start, base, _ = _PIN
+    return lambda: start + timedelta(seconds=time.monotonic() - base)
+
+
 class DeskError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -142,7 +160,9 @@ class Desk:
         self._graph_db = graph_db
         self._checkpointer = None
         self._cp_lock = threading.Lock()
-        self.clock = clock
+        self._adopt = threading.Condition()
+        self._adopting: set[int] = set()        # runs whose graph thread is still being made (see adopt_for_graph)
+        self.clock = clock or pinned_clock()
         self.db = DB(db_path)
         self.today = today
         self.sync = sync
@@ -158,7 +178,7 @@ class Desk:
 
     # ---------------------------------------------------------------- helpers
     def _today(self) -> date:
-        return self.today or date.today()
+        return self.today or (self.clock().date() if self.clock else date.today())
 
     def _now_dt(self) -> datetime:
         return self.clock() if self.clock else datetime.now(timezone.utc)
@@ -563,10 +583,52 @@ class Desk:
         if self.engine == "graph":
             self._cp().delete_thread(f"run-{rid}")
 
+    def expect_threads(self, rids: list[int]) -> None:
+        """Note that these stored runs are about to get graph threads (adopt_for_graph), so a decision on one of them waits."""
+        with self._adopt:
+            self._adopting.update(rids)
+
+    def _wait_for_thread(self, rid: int, timeout: float = 120) -> None:
+        with self._adopt:
+            self._adopt.wait_for(lambda: rid not in self._adopting, timeout)
+
+    def adopt_for_graph(self, rid: int) -> None:
+        """Give a stored run that already waits for review (finished rows from the demo snapshot) a real graph thread: run it
+        through the graph, with the live engine, up to human_review, where it pauses with a checkpoint. What is stored and
+        counted does not change (same status, fields, results, proposal, decision audit row; the graph reuses the stored
+        proposal and writes no second decision row); only the trace and update stamps are made again, and are put back
+        next to created_at. After this, Approve resumes the run through the graph. Does nothing under the classic engine,
+        for a run that is not waiting, or for one that already has a thread. A failure leaves the run as it was: it can
+        still be decided through Desk.review."""
+        try:
+            if self.engine != "graph":
+                return
+            row = self.db.one("SELECT status, mode, filename, trace, extraction FROM runs WHERE id=?", (rid,))
+            if not row or row["status"] != "needs_review":
+                return
+            from .graph import runner
+            graph, cfg = self._graph(), runner.thread(rid)
+            if graph.get_state(cfg).values:
+                return
+            trace = (loads(row["trace"], []) or [])[:1]                 # the ingest step, as start_run would give it
+            origin = self._now_dt()
+            graph.invoke(dict(run_id=rid, filename=row["filename"], mode=row["mode"], trace=trace), cfg)
+            self._retime(rid, origin)
+            # the read is repeated, but the stored reading record (its timing) stays the one measured when the snapshot was
+            # built, so the figures that average it do not move
+            self.db.run("UPDATE runs SET extraction=? WHERE id=? AND status='needs_review'", (row["extraction"], rid))
+        except Exception:  # noqa: BLE001 - see the docstring; the run stays as stored
+            pass
+        finally:
+            with self._adopt:
+                self._adopting.discard(rid)
+                self._adopt.notify_all()
+
     def decide_review(self, rid: int, decision: str, actor: str, edits: dict | None = None, note: str = "") -> dict:
         """A person's decision. Under the graph engine a run paused at human_review is resumed through the graph; any
         other run (made before the switch, or by the classic engine) goes through Desk.review."""
         if self.engine == "graph":
+            self._wait_for_thread(rid)
             from .graph import runner
             graph = self._graph()
             if runner.is_paused(graph.get_state(runner.thread(rid))):
@@ -576,8 +638,10 @@ class Desk:
 
     # ----------------------------------------------------------------- intake
     def submit(self, filename: str, blob: bytes, content_type: str | None, actor: str, mode: str | None = None,
-               llm: dict | None = None, source: str = "upload", defer: bool = False) -> int:
-        """defer: store the run as queued and leave processing to the caller (the demo loader does, in date order)."""
+               llm: dict | None = None, source: str = "upload", defer: bool = False, created_at: str | None = None) -> int:
+        """defer: store the run as queued and leave processing to the caller (the demo loader does, in date order).
+        created_at: the moment the invoice counts as received (an ISO stamp), from the first insert. The demo loader gives
+        each run its planned date here, so a run is never stamped now and moved later."""
         filename = clean_filename(filename)
         ctype = guess_type(filename, content_type)
         if ctype not in ALLOWED_TYPES:
@@ -601,7 +665,7 @@ class Desk:
                 raise DeskError("choose an AI provider and add its key in Settings")
             if self.extractor_factory == self._default_factory:
                 self._default_factory("ai", llm)  # fails early with a readable message
-        t = self._now()
+        t = created_at or self._now()
         cur = self.db.run("INSERT INTO runs(filename,content_type,blob,source,size,status,mode,created_at,updated_at,submitted_by,trace)"
                           " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (filename, ctype, blob, source, len(blob), "queued", mode, t, t, actor, "[]"))
         rid = cur.lastrowid
@@ -913,7 +977,7 @@ class Desk:
     def agent_today(self) -> date:
         """Today for the copilot's prompt: the server clock in Saudi time (UTC+3, no daylight saving). A desk made with a
         fixed date (tests, the evaluation) keeps it. The checks themselves use _today(), so dates are judged by code."""
-        return self.today or datetime.now(timezone(timedelta(hours=3))).date()
+        return self.today or self._now_dt().astimezone(RIYADH).date()
 
     def check_fields(self, rid: int, fields: dict | None = None, confidence: float | None = None) -> dict:
         """Run the full current rule set on these fields for this run and say what passed and what failed. Nothing is
@@ -1070,6 +1134,7 @@ class Desk:
             raise DeskError("run is still processing", 409)
         if r["mode"] == "ai" and not (llm and llm.get("provider")):
             raise DeskError("choose an AI provider and add its key in Settings")
+        self._wait_for_thread(rid)
         self.drop_thread(rid)                             # a graph run starts again from the first node
         self.db.run("UPDATE runs SET status='queued', final_fields=NULL, edited=0, decision_by=NULL, decision_note=NULL WHERE id=?", (rid,))
         self.audit(actor, "run.reprocess", str(rid))
@@ -1081,62 +1146,76 @@ class Desk:
     # ------------------------------------------------------------- demo load
     def load_demo(self, actor: str, plan: list[dict], read) -> list[int]:
         """Load sample invoices with a history. plan: items in date order (see samples.demo_plan), read(file) -> bytes.
-        Every run is stored first, then one job reads them in order through the built-in reader, takes the demo
-        reviewer's decision where a history invoice lands in review, and moves the run's timestamps to its planned
-        date. In date order the duplicate check sees the same invoices it would have seen on those days.
+        Every run is stored first, as queued and with its planned date as created_at, then one job reads them in order
+        through the engine and takes the demo reviewer's decision where a history invoice lands in review. A run's
+        created_at never changes; only the stamps of its own processing steps are moved next to it afterwards. Queued and
+        processing runs are left out of the dashboard figures. In date order the duplicate check sees the same invoices
+        it would have seen on those days.
         A fresh load (no uploads yet) checks them with the default rules, so the rules go back to version 1 first."""
         if not self.db.one("SELECT id FROM runs WHERE source='upload' LIMIT 1"):
             self._restore_default_rules()
         # a plan item may carry its own file (the generated history); the rest are read by name
         ids = [self.submit(p["file"], p["blob"] if p.get("blob") is not None else read(p["file"]), None, actor, "rules", None,
-                           source="upload", defer=True) for p in plan]
+                           source="upload", defer=True, created_at=p["at"].isoformat(timespec="seconds")) for p in plan]
 
         def work() -> None:
             for rid, p in zip(ids, plan):
-                self.run_engine(rid)  # handles its own errors: a run that cannot be read ends as failed
-                d = p.get("decide")
-                after = None
-                row = self.db.one("SELECT status FROM runs WHERE id=?", (rid,))
-                if not row:  # the demo was reset while loading
-                    continue
-                try:
-                    if d and row["status"] == "needs_review":
-                        decision, note = d["decision"], d.get("note", "")
-                        f = self.get_run(rid)["fields"] or {}
-                        if decision == "approve" and not (f.get("seller_name") and f.get("total") is not None):
-                            decision, note = "reject", d.get("unreadable_note") or "Could not be read"
-                        self.decide_review(rid, decision, d["actor"], note=note)
-                        after = d["after"]
-                    self._backdate(rid, p["at"], after)
-                except DeskError:  # the run was reset or changed meanwhile; leave it as it is and carry on
-                    continue
+                self.finish_planned(rid, p.get("decide"))
         if self.sync:
             work()
         else:
             self.pool.submit(work)
         return ids
 
-    def _backdate(self, rid: int, at: datetime, decided_after: timedelta | None = None) -> None:
-        """Move a run, its trace and its audit rows so it was received at `at`. A person's decision is put
-        `decided_after` later (never past the present); an automatic one keeps its few seconds."""
+    def finish_planned(self, rid: int, decide: dict | None = None) -> None:
+        """Process a stored, queued run with the engine, take the demo reviewer's decision if it lands in review and
+        `decide` says so, then put the processing stamps next to the run's created_at (see _retime)."""
+        origin = self._now_dt()
+        self.run_engine(rid)  # handles its own errors: a run that cannot be read ends as failed
+        row = self.db.one("SELECT status FROM runs WHERE id=?", (rid,))
+        if not row:  # the demo was reset while loading
+            return
+        try:
+            after = None
+            if decide and row["status"] == "needs_review":
+                decision, note = decide["decision"], decide.get("note", "")
+                f = self.get_run(rid)["fields"] or {}
+                if decision == "approve" and not (f.get("seller_name") and f.get("total") is not None):
+                    decision, note = "reject", decide.get("unreadable_note") or "Could not be read"
+                self.decide_review(rid, decision, decide["actor"], note=note)
+                after = decide["after"]
+            self._retime(rid, origin, after)
+        except DeskError:  # the run was reset or changed meanwhile; leave it as it is
+            return
+
+    def _retime(self, rid: int, origin: datetime, decided_after: timedelta | None = None) -> None:
+        """A planned run was received at its created_at but processed at `origin` and later. Move the stamps made by that
+        processing (trace steps, audit rows, updated_at, decided_at) so they follow created_at by the same few seconds
+        they took. created_at itself is never touched. A person's decision is put `decided_after` after created_at (never
+        past the present); an automatic one keeps its few seconds."""
         r = self.db.one("SELECT created_at, decided_at, trace FROM runs WHERE id=?", (rid,))
-        shift = at - datetime.fromisoformat(r["created_at"])
+        created = datetime.fromisoformat(r["created_at"])
+        shift = created - origin
 
         def moved(stamp: str | None) -> str | None:
-            return (datetime.fromisoformat(stamp) + shift).isoformat(timespec="seconds") if stamp else stamp
+            if not stamp or datetime.fromisoformat(stamp) < origin.replace(microsecond=0):
+                return stamp                                   # made at the planned moment already (ingest, run.submit)
+            return (datetime.fromisoformat(stamp) + shift).isoformat(timespec="seconds")
         human = None
         if decided_after is not None:
-            human = min(at + decided_after, self._now_dt()).isoformat(timespec="seconds")
+            human = min(created + decided_after, self._now_dt()).isoformat(timespec="seconds")
         trace = loads(r["trace"], []) or []
         for step in trace:
             step["at"] = human if human and step.get("step") == "human review" else moved(step.get("at"))
         decided = human or moved(r["decided_at"])
-        self.db.run("UPDATE runs SET created_at=?, updated_at=?, decided_at=?, trace=? WHERE id=?",
-                    (at.isoformat(timespec="seconds"), decided or at.isoformat(timespec="seconds"), decided, dumps(trace), rid))
-        for a in self.db.all("SELECT id, ts, action FROM audit WHERE target=? AND (action LIKE 'run.%' OR action LIKE 'review.%')",
-                             (str(rid),)):
+        self.db.run("UPDATE runs SET updated_at=?, decided_at=?, trace=? WHERE id=?",
+                    (decided or r["created_at"], decided, dumps(trace), rid))
+        for a in self.db.all("SELECT id, ts, action FROM audit WHERE target=? AND (action LIKE 'run.%' OR action LIKE 'review.%' "
+                             "OR action LIKE 'agent.%')", (str(rid),)):
             ts = human if human and a["action"].startswith("review.") else moved(a["ts"])
             self.db.run("UPDATE audit SET ts=? WHERE id=?", (ts, a["id"]))
+        for p in self.db.all("SELECT id, created_at FROM proposals WHERE run_id=?", (rid,)):
+            self.db.run("UPDATE proposals SET created_at=? WHERE id=?", (moved(p["created_at"]), p["id"]))
 
     # ------------------------------------------------------------------ stats
     def clear_evaluation_runs(self) -> int:
@@ -1184,7 +1263,8 @@ class Desk:
                 reasons["Rejected by a reviewer"] += 1
             elif r["status"] == "failed":
                 reasons["Could not be processed"] += 1
-            days[r["created_at"][:10]] += 1
+            if r["status"] not in self._UNFINISHED:
+                days[r["created_at"][:10]] += 1
             if r["status"] in ("approved_human", "rejected_human") and r["decided_at"]:
                 ttr.append((datetime.fromisoformat(r["decided_at"]) - datetime.fromisoformat(r["created_at"])).total_seconds())
         machine_done = sum(by_status[k] for k in ("approved", "rejected", "needs_review", "approved_human", "rejected_human"))
@@ -1208,6 +1288,7 @@ class Desk:
                     rules_version=self.rules_version(), **({"period": self._period(rows, period_days)} if period_days else {}))
 
     PERIODS = (1, 7, 30, 90)  # 1 is "Today", drawn by the hour
+    _UNFINISHED = ("queued", "processing")
     _OUTCOME = {"approved": "auto", "approved_human": "person", "needs_review": "review", "rejected": "rejected",
                 "rejected_human": "rejected", "failed": "rejected"}
     _VALUE = {"approved": "approved", "approved_human": "approved", "needs_review": "waiting", "rejected": "rejected",
@@ -1254,14 +1335,17 @@ class Desk:
 
     def _period(self, rows: list[dict], days: int) -> dict:
         """Figures for the last `days` days (by the day each invoice arrived, today included) and for the window of the
-        same length before it, so the portal can show the change. Amounts are summed in SAR only."""
+        same length before it, so the portal can show the change. Amounts are summed in SAR only.
+        Runs that are still queued or processing are not counted anywhere here (not in the tiles, the split, the chart or the
+        sparklines): they have no outcome yet. The portal shows them as "Reading N invoices" from by_status."""
+        rows = [r for r in rows if r["status"] not in self._UNFINISHED]
         end = self._today()
         start = end - timedelta(days=days - 1)
         before = start - timedelta(days=days)
         cur, prev = [], []
         if days == 1:
             # Today is the calendar day in Riyadh, 00:00 to now, against the same hours yesterday
-            end = self.today or datetime.now(RIYADH).date()
+            end = self.today or self._now_dt().astimezone(RIYADH).date()
             start = end
             day0 = datetime.combine(end, datetime.min.time(), tzinfo=RIYADH)
             elapsed = max(timedelta(0), min(self._now_dt() - day0, timedelta(days=1)))

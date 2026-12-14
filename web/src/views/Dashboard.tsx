@@ -378,12 +378,20 @@ export default function Dashboard() {
     </>
   );
   const plain = <Head title={t("Dashboard")} sub={t("Every invoice ends up in one of these states. Most should clear without a person touching them.")}>{controls}</Head>;
-  if (!data) {
+  // The first figures drawn must be the settled ones: while invoices are still being read on the first load, the page stays
+  // in its quiet skeleton (and says how many are being read) instead of showing numbers that then move. Once settled, later
+  // uploads update the figures as before. A run that never finishes cannot keep the skeleton for more than a few seconds.
+  const [settled, setSettled] = useState(false);
+  const reading = data ? data[0].by_status.queued + data[0].by_status.processing : 0;
+  useEffect(() => { if (data && reading === 0) setSettled(true); }, [data, reading]);
+  useEffect(() => { const id = window.setTimeout(() => setSettled(true), 20000); return () => window.clearTimeout(id); }, []);
+  if (!data || (!settled && reading > 0)) {
     // while the figures load: the page's shape in quiet panels, so nothing jumps when they arrive
     return (
       <>{plain}<Err msg={error} />
         {!error && (
           <div className="col dash dash-skel" role="status" aria-busy="true">
+            {reading > 0 && <div className="notice row"><span className="spinner" aria-hidden="true" />{t("Reading {n} invoices…", { n: reading })}</div>}
             <span className="sr-only">{t("Loading the dashboard")}</span>
             <div className="grid g4 tiles" aria-hidden="true">{[0, 1, 2, 3].map((i) => <div key={i} className="panel tile skel" />)}</div>
             <div className="panel skel skel-hero" aria-hidden="true" />

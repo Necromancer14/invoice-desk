@@ -4,6 +4,9 @@ from datetime import date
 import pytest
 
 os.environ["INVOICE_DESK_AUTOCREATE"] = "0"
+# The tests never read the machine's date or hour: every Desk starts at this moment (then runs at real speed). Set
+# INVOICE_DESK_NOW=2027-03-01T12:00:00Z to run the whole suite as if it were another day, or =real for the real clock.
+os.environ.setdefault("INVOICE_DESK_NOW", "2026-11-06T12:00:00Z")
 
 from invoice_desk.auth import Auth  # noqa: E402
 from invoice_desk.desk import Desk  # noqa: E402

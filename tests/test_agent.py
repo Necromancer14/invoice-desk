@@ -1,7 +1,7 @@
 """The review copilot: read-only tools, rule-based findings, the Gemini loop on a fake transport, audit, API, evaluation."""
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -617,8 +617,9 @@ def test_the_prompt_carries_todays_date_and_the_rule_that_code_judges_dates():
     system = seen[0]["body"]["systemInstruction"]["parts"][0]["text"]
     assert f"Today's date is {TODAY.isoformat()} (Asia/Riyadh)" in system and "run_checks" in system
     assert "Never judge a date, an amount or VAT arithmetic yourself" in system
-    live = Desk(":memory:", sync=True)                                                   # no fixed date: the server clock, UTC+3
-    assert abs((live.agent_today() - datetime.now(timezone(timedelta(hours=3))).date()).days) <= 1
+    late = datetime(2026, 12, 31, 22, 30, tzinfo=timezone.utc)                            # no fixed date: the clock, in UTC+3
+    live = Desk(":memory:", sync=True, clock=lambda: late)
+    assert live.agent_today() == date(2027, 1, 1) and live._today() == date(2026, 12, 31)
     assert seeded().agent_today() == TODAY
 
 

@@ -160,3 +160,11 @@ def test_health_says_whether_the_database_is_in_memory(auth, tmp_path):
     mem = TestClient(create_app(Desk(":memory:", today=TODAY, sync=True), auth)).get("/api/health").json()
     disk = TestClient(create_app(Desk(str(tmp_path / "x.db"), today=TODAY, sync=True), auth)).get("/api/health").json()
     assert mem["in_memory"] is True and disk["in_memory"] is False
+    assert mem["resets_on_restart"] is True and disk["resets_on_restart"] is False
+
+
+def test_health_says_the_data_resets_on_a_host_whose_disk_is_replaced(auth, tmp_path, monkeypatch):
+    """On Render the database is a file, but the disk goes with the container: INVOICE_DESK_EPHEMERAL=1 says so."""
+    monkeypatch.setenv("INVOICE_DESK_EPHEMERAL", "1")
+    h = TestClient(create_app(Desk(str(tmp_path / "x.db"), today=TODAY, sync=True), auth)).get("/api/health").json()
+    assert h["in_memory"] is False and h["resets_on_restart"] is True
