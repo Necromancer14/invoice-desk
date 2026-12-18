@@ -13,5 +13,8 @@ data/graph-checkpoints.sqlite*
 data/graph-demo.sqlite*
 # step 1d: the desk database and graph checkpoints used when running the app on the graph engine
 data/engine-demo.sqlite*
+# RAG guidance: source PDFs and the built index are never committed (see data/guidance_sources.json)
+data/guidance_src/
+data/guidance/
 # Archify working folders
 .archify/
