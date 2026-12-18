@@ -200,7 +200,10 @@ def r_qr_match(p, f, ctx):
     broken, differ = qr_differences(f)
     if broken:
         return "fail", "; ".join(broken)
-    return ("fail", "; ".join(text for _, text in differ)) if differ else ("pass", "QR agrees with printed values")
+    note = [qr.PHASE2_NOTE] if qr.inspect(f.get("qr_payload"))["phase2"] else []  # signatures are never verified
+    if differ:
+        return "fail", "; ".join([text for _, text in differ] + note)
+    return "pass", "; ".join(["QR agrees with printed values"] + note)
 
 
 def _qr_day(stamp: str | None) -> str | None:

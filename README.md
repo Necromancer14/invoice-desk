@@ -411,7 +411,7 @@ python tools/a11y_check.py  # with a fresh server and `npm ci` in web/: axe-core
 
 ## Acknowledgements
 
-Thanks to Ahsan Ishaq (https://github.com/ahsanishaq721) for reporting the Arabic QR length issue and the missing QR tag check.
+Thanks to Ahsan Ishaq (https://github.com/ahsanishaq721), who has worked on ZATCA POS systems, for reporting the Arabic QR length issue and the missing QR tag check, and for reporting that QR tags 6 to 9 from ZATCA Phase 2 were wrongly treated as unknown.
 
 ## Licence
 

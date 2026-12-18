@@ -82,7 +82,12 @@ QR_LETTERS = "AQvZhdmC2YfZiSDYp9mE2YbYrtmE2KkCDzMwMDAwMDAwMDAwMDAwMwMUMjAyNi0xMi
 _GOOD = base64.b64decode(QR)
 QR_NO_TOTAL = base64.b64encode(_GOOD[: _GOOD.index(b"\x04\x06")]).decode()
 QR_CUT = base64.b64encode(_GOOD[:-3]).decode()
-QR_ODD_TAGS = base64.b64encode(bytes([6, 1]) + b"x" + bytes([2, 1]) + b"y" + _GOOD).decode()
+QR_ODD_TAGS = base64.b64encode(bytes([10, 1]) + b"x" + bytes([2, 1]) + b"y" + _GOOD).decode()
+# Phase 2 tags 6 to 9 (raw bytes, not UTF-8) after a code that agrees with BASE, and after one that does not; and a repeated one
+_P2 = bytes([6, 3]) + b"\xff\xfe\x00" + bytes([7, 2]) + b"\x80\x81" + bytes([8, 1]) + b"\xc3" + bytes([9, 1]) + b"\xff"
+QR_P2_AGREES = base64.b64encode(base64.b64decode(encode("Al Rajhi Trading Co.", "310000000000003", "2026-10-01T09:30:00Z", 1150.0, 150.0)) + _P2).decode()
+QR_P2_DIFFERS = base64.b64encode(_GOOD + _P2).decode()
+QR_P2_TWICE = base64.b64encode(_GOOD + _P2 + bytes([7, 1]) + b"x").decode()
 EXTRA_RULES = [
     dict(key="re", name="re", type="regex", severity="review", params={"field": "invoice_number", "pattern": r"[0-9]+"}),
     dict(key="re_bad", name="re_bad", type="regex", severity="review", params={"field": "invoice_number", "pattern": "("}),
@@ -97,6 +102,7 @@ EXTRA_RULES = [
 RULES = [dict(r, enabled=True) for r in DEFAULT_RULES] + [dict(r, enabled=True, message="") for r in EXTRA_RULES]
 VARIANTS = [
     {}, dict(qr_payload=QR_LETTERS), dict(qr_payload=QR_NO_TOTAL), dict(qr_payload=QR_CUT), dict(qr_payload=QR_ODD_TAGS),
+    dict(qr_payload=QR_P2_AGREES), dict(qr_payload=QR_P2_DIFFERS), dict(qr_payload=QR_P2_TWICE),
     dict(seller_vat="12345"), dict(seller_vat=None), dict(buyer_vat="999"), dict(vat_amount=10.0, total=1010.0),
     dict(vat_amount=None), dict(subtotal=None), dict(total=2000.0), dict(subtotal=900.0, total=1035.0, vat_amount=135.0),
     dict(line_items=[dict(description="x", quantity=3, unit_price=500.0, line_total=1000.0)]), dict(line_items=[]),
@@ -125,7 +131,8 @@ def _server_reasons() -> list[str]:
                 ctx = Ctx(today=TODAY, confidence=conf, is_duplicate=lambda v, n, d=dup: d, vendors=book, po_for=POS.get)
                 for over in VARIANTS:
                     fields = dict(BASE, **over)
-                    out += [r["detail"] for r in run_rules(RULES, fields, ctx) if r["status"] != "pass"]
+                    # a passing QR check also writes a sentence (with the Phase 2 note)
+                    out += [r["detail"] for r in run_rules(RULES, fields, ctx) if r["status"] != "pass" or r["detail"].startswith("QR agrees")]
                     if book:
                         out.append(book.match(fields)["why"])
     for value in ("", "hello", "SA12", "SA0380000000608010167518"):

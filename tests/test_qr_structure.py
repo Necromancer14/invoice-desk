@@ -71,7 +71,7 @@ def test_letters_not_bytes_that_the_old_reader_accepted_is_still_caught():
 def test_a_correct_arabic_payload_passes():
     payload = qr.encode(NAME, VAT, STAMP, 115.0, 15.0)
     assert qr.inspect(payload) == {"values": dict(seller_name=NAME, seller_vat=VAT, timestamp=STAMP, total="115.00", vat_amount="15.00"),
-                                   "problems": [], "recovered": False}
+                                   "problems": [], "recovered": False, "phase2": []}
     assert run(payload) == ("pass", "QR agrees with printed values")
 
 
@@ -114,13 +114,87 @@ def test_not_base64(payload):
 
 
 def test_unknown_repeated_and_unordered_tags():
-    extra = build([(t, v, None) for t, v in parts()] + [(6, "x", None)])
-    assert qr.inspect(extra)["problems"] == ["QR has an unknown tag (6)"]
+    extra = build([(t, v, None) for t, v in parts()] + [(10, "x", None)])
+    assert qr.inspect(extra)["problems"] == ["QR has an unknown tag (10)"]
     twice = build([(t, v, None) for t, v in parts()] + [(4, "1.00", None)])
     assert qr.inspect(twice)["problems"] == ["QR repeats the total tag"]
     swapped = build([(t, v, None) for t, v in [(2, VAT), (1, NAME), (3, STAMP), (4, "115.00"), (5, "15.00")]])
     assert qr.inspect(swapped)["problems"] == ["QR tags are out of order"]
     assert run(extra)[0] == run(twice)[0] == run(swapped)[0] == "fail"
+
+
+# ---- ZATCA Phase 2: tags 6 to 9 are raw bytes, accepted after tag 5, never decoded or verified ----------------------
+NOTE = "Phase 2 fields present (not verified)"
+BAD_UTF8 = {6: b"\xff\xfe\xfd", 7: b"\x30\x45\x02\x21\x00\x80", 8: b"\xc3", 9: b"\xff" * 70}  # none of it is valid UTF-8
+
+
+def build_p2(tags, name=NAME, letters=False, order=None):
+    """Tags 1 to 5 (tag 1's length counts letters when asked), then the given Phase 2 tags as raw bytes."""
+    out = bytearray()
+    for t, v in parts(name):
+        raw = v.encode("utf-8")
+        out += bytes([t, len(v) if letters and t == 1 else len(raw)]) + raw
+    for t in (order or tags):
+        out += bytes([t, len(BAD_UTF8[t])]) + BAD_UTF8[t]
+    return base64.b64encode(bytes(out)).decode("ascii")
+
+
+@pytest.mark.parametrize("tags", [(6, 7, 8), (6, 7, 8, 9), (8, 9), (7,), (9,)])
+def test_phase_2_tags_pass_and_are_noted(tags):
+    payload = build_p2(tags)
+    info = qr.inspect(payload)
+    assert info["problems"] == [] and not info["recovered"] and info["phase2"] == list(tags)
+    assert set(info["values"]) == {"seller_name", "seller_vat", "timestamp", "total", "vat_amount"}  # raw tags are not exposed
+    assert info["values"]["seller_name"] == NAME
+    assert run(payload) == ("pass", f"QR agrees with printed values; {NOTE}")
+
+
+def test_a_qr_without_phase_2_tags_has_no_note():
+    assert qr.inspect(qr.encode(NAME, VAT, STAMP, 115.0, 15.0))["phase2"] == []
+
+
+def test_phase_2_note_follows_a_real_mismatch_too():
+    bad =base64.b64encode(base64.b64decode(build_p2((6, 7, 8))).replace(b"115.00", b"200.00")).decode()
+    status, detail = run(bad)
+    assert status == "fail" and detail == f"QR total 200.00 vs printed 115.00; {NOTE}"
+
+
+def test_tags_above_9_are_still_unknown():
+    extra = base64.b64encode(base64.b64decode(build_p2((6, 7, 8, 9))) + bytes([10, 1]) + b"x").decode()
+    assert qr.inspect(extra)["problems"] == ["QR has an unknown tag (10)"]
+    assert run(extra)[0] == "fail"
+
+
+def test_phase_2_tags_out_of_order_or_repeated_fail():
+    swapped = build_p2((6, 7, 8), order=(7, 6, 8))
+    assert qr.inspect(swapped)["problems"] == ["QR tags are out of order"]
+    assert run(swapped)[0] == "fail"
+    twice = build_p2((6, 7), order=(6, 7, 7))
+    assert qr.inspect(twice)["problems"] == ["QR repeats Phase 2 tag 7"]
+    # a Phase 2 tag before tag 5 is out of order for tag 5, not accepted
+    before = [(1, NAME), (2, VAT), (3, STAMP), (4, "115.00"), (6, "x"), (5, "15.00")]
+    assert qr.inspect(build([(t, v, None) for t, v in before]))["problems"] == ["QR tags are out of order"]
+
+
+def test_arabic_letter_count_still_recovers_with_tags_8_and_9_present():
+    payload = build_p2((6, 7, 8, 9), letters=True)  # tag 1's length says 11 letters, the name is 21 bytes
+    info = qr.inspect(payload)
+    assert info["recovered"] and info["values"]["seller_name"] == NAME and info["phase2"] == [6, 7, 8, 9]
+    assert info["problems"] == ["QR length counts letters, not bytes: seller name: length says 11, the value is 21 bytes"]
+    status, detail = run(payload)
+    assert status == "fail" and "seller name: length says 11, the value is 21 bytes" in detail
+
+
+def test_raw_tag_bytes_that_look_like_a_utf8_lead_byte_do_not_break_the_recovery():
+    # tag 9 starts with 0xE2 (a 3-byte lead) and is only 2 bytes long: counted as letters it would run past the end
+    raw = base64.b64decode(build_p2((), letters=True)) + bytes([9, 2, 0xE2, 0x82])
+    info = qr.inspect(base64.b64encode(raw).decode())
+    assert info["recovered"] and info["phase2"] == [9] and info["values"]["seller_name"] == NAME
+
+
+def test_a_cut_short_phase_2_entry_is_cut_short():
+    raw = base64.b64decode(build_p2((6,))) + bytes([8, 40]) + b"\x01\x02"
+    assert qr.inspect(base64.b64encode(raw).decode())["problems"] == ["QR payload is cut short: an entry runs past the end"]
 
 
 def test_a_cut_short_payload_that_is_not_a_letters_case_keeps_its_own_diagnosis():
