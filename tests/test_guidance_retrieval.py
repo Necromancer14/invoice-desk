@@ -8,7 +8,8 @@ import pytest
 from fake_embedder import DIM, FakeEmbedder, vec
 from invoice_desk.guidance import embed
 from invoice_desk.guidance.embed import (E5_ID, GEMINI_ID, EmbedderUnavailable, GeminiEmbedder, LocalOnnxEmbedder, NoEmbedder,
-                                         build_embedder, embed_mode, embedder_id_for, fingerprint)
+                                         build_embedder, embed_mode, embedder_id_for, fingerprint, passage_fingerprint,
+                                         passages_to_embed)
 from invoice_desk.guidance.ingest import Chunk, rules_chunks
 from invoice_desk.guidance.normalize import normalize
 from invoice_desk.guidance.retrieve import RetrievalConfig, Retriever, bm25, open_guidance
@@ -109,12 +110,12 @@ def test_the_gate_looks_at_content_words_not_stopwords(store):
 # ---- vectors in the store ------------------------------------------------------------------------------------------------------------
 def test_vectors_are_stored_searched_and_filtered(store):
     store.add([chunk("a", "alpha"), chunk("b", "beta", lang="ar"), chunk("c", "gamma", corpus="rules", doc="r")])
-    store.put_vectors([(c.chunk_id, fingerprint(c.text_raw), vec(c.text_raw)) for c in store.iter_chunks()])
+    store.put_vectors([(c.chunk_id, passage_fingerprint(c.text_raw), vec(c.text_raw)) for c in store.iter_chunks()])
     assert [h.chunk.chunk_id for h in store.vectors(vec("alpha"), 3)][0] == "a"
     assert [h.chunk.chunk_id for h in store.vectors(vec("beta"), 3, {"lang": "ar"})] == ["b"]
     assert [h.chunk.chunk_id for h in store.vectors(vec("alpha"), 5, {"corpus": "rules"})] == ["c"]
     assert store.vectors(vec("alpha"), 0) == []
-    assert store.vector_info()["a"] == fingerprint("alpha")
+    assert store.vector_info()["a"] == passage_fingerprint("alpha")
     with pytest.raises(IndexMismatch, match="different sizes"):
         store.vectors([1.0, 0.0], 3)
 
@@ -178,7 +179,7 @@ def build_index(path, embedder_id):
     s = SqliteStore(path, embedder=embedder_id)
     s.add([chunk("p1", "the uuid is a unique identifier", doc="guide", page=3)])
     if embedder_id != "none":
-        s.put_vectors([("p1", fingerprint("the uuid is a unique identifier"), vec("the uuid is a unique identifier"))])
+        s.put_vectors([("p1", passage_fingerprint("the uuid is a unique identifier"), vec("the uuid is a unique identifier"))])
     s.close()
 
 
@@ -305,3 +306,82 @@ def test_gemini_embedder_batches_fifty_passages_at_a_time():
 def test_unit_and_fingerprint_helpers():
     assert embed.unit([3.0, 4.0]) == pytest.approx([0.6, 0.8]) and embed.unit([0.0, 0.0]) == [0.0, 0.0]
     assert fingerprint("a") == fingerprint("a") != fingerprint("b") and len(vec("x")) == DIM
+
+
+# ---- clean text for embeddings: the model never sees the BM25 text -------------------------------------------------------------------
+FLIPPED = "اإللكترونية"           # pypdf's output for الإلكترونية: alef, hamza-alef, lam, lam, kaf ...
+REPAIRED = "الإلكترونية"
+
+
+def test_the_embedding_query_is_the_text_as_typed_with_light_cleanup_only():
+    from invoice_desk.guidance.normalize import embed_query_text
+    typed = "ما هو المعرِّف الفريد للفاتورة الإلكترونيّة؟‏  (UUID) 5"
+    got = embed_query_text(typed)
+    assert got == "ما هو المعرف الفريد للفاتورة الإلكترونية؟ (UUID) 5"      # bidi mark, diacritics and double space gone
+    assert "إ" in got and "ة" in got and "؟" in got and "UUID" in got   # hamza-alef, taa marbuta, punctuation, case kept
+    assert embed_query_text("يجــب") == "يجب" and embed_query_text("ﻣﺤﻤﺪ") == "محمد"   # tatweel, presentation forms
+    assert embed_query_text("What is the Stamp?") == "What is the Stamp?" and embed_query_text(None) == ""
+    assert got != normalize(typed)                                                 # not the BM25 form
+
+
+def test_the_embedding_passage_repairs_flipped_lam_alef_and_nothing_else():
+    from invoice_desk.guidance.normalize import embed_passage_text
+    assert embed_passage_text(f"{FLIPPED} و{FLIPPED}") == f"{REPAIRED} و{REPAIRED}"
+    assert embed_passage_text("يجــب‏ أن") == "يجب أن"                          # tatweel and bidi mark go
+    kept = "إلى الفاتورة لا يجوز\nأُلغيت ٣ ة"                                          # real words, diacritics, digits, taa marbuta, newline
+    assert embed_passage_text(kept) == kept
+    assert embed_passage_text("") == "" and embed_passage_text(None) == ""
+
+
+def test_vectors_are_made_from_the_repaired_text_and_notice_when_it_changes():
+    assert passage_fingerprint(FLIPPED) == passage_fingerprint(REPAIRED) != fingerprint(FLIPPED)   # old-style fingerprints are stale
+    assert passages_to_embed([chunk("a", f"{FLIPPED} يجــب")]) == [f"{REPAIRED} يجب"]
+
+
+class Recording(FakeEmbedder):
+    def __init__(self):
+        super().__init__()
+        self.queries, self.passages = [], []
+
+    def embed_query(self, text):
+        self.queries.append(text)
+        return super().embed_query(text)
+
+    def embed_passages(self, texts):
+        self.passages.extend(texts)
+        return super().embed_passages(texts)
+
+
+def test_the_retriever_gives_the_embedder_clean_text_not_text_norm():
+    s = SqliteStore(":memory:", embedder=E5_ID)
+    s.add([chunk("p1", f"{FLIPPED} للفاتورة", lang="ar", page=2)])
+    rec = Recording()
+    Retriever(s, rec, CFG).search("ما هو المعرِّف الفريد للفاتورة الإلكترونية؟", mode="hybrid")
+    assert rec.queries == ["ما هو المعرف الفريد للفاتورة الإلكترونية؟"]
+    assert f"{REPAIRED} للفاتورة" in rec.passages and normalize(f"{FLIPPED} للفاتورة") not in rec.passages
+    s.close()
+
+
+def test_the_local_embedder_prefixes_query_and_passage_exactly():
+    np = pytest.importorskip("numpy")
+
+    class Sp:
+        def __init__(self):
+            self.seen = []
+
+        def encode(self, text):
+            self.seen.append(text)
+            return [5, 6]
+
+    class Session:
+        def get_inputs(self):
+            return [type("I", (), {"name": "input_ids"}), type("I", (), {"name": "attention_mask"})]
+
+        def run(self, _, feed):
+            return [np.ones((feed["input_ids"].shape[0], feed["input_ids"].shape[1], 384), dtype="float32")]
+
+    e = LocalOnnxEmbedder("nowhere")
+    e._session, e._sp, e._inputs = Session(), Sp(), ["input_ids", "attention_mask"]
+    e.embed_query("what is a uuid")
+    e.embed_passages(["a uuid is an identifier", "second"])
+    assert e._sp.seen == ["query: what is a uuid", "passage: a uuid is an identifier", "passage: second"]

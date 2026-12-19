@@ -23,6 +23,8 @@ from typing import Sequence
 
 import httpx
 
+from .normalize import embed_passage_text, embed_query_text
+
 MODES = ("off", "local", "gemini")
 
 
@@ -46,6 +48,20 @@ def unit(vec: Sequence[float]) -> list[float]:
 def fingerprint(text: str) -> str:
     """What is stored next to a vector, to tell whether the text it came from has changed."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+EMBED_TEXT_VERSION = "2"   # change when embed_query_text / embed_passage_text give different text: stored vectors then count as stale
+
+
+def passage_fingerprint(text_raw: str) -> str:
+    """Fingerprint of what a passage is embedded from (the repaired copy plus the text version), so vectors made from older
+    text are noticed and made again."""
+    return fingerprint(EMBED_TEXT_VERSION + "\n" + embed_passage_text(text_raw))
+
+
+def passages_to_embed(chunks) -> list[str]:
+    """The texts to hand to Embedder.embed_passages for these chunks: the repaired copy of each text_raw, never text_norm."""
+    return [embed_passage_text(c.text_raw) for c in chunks]
 
 
 class Embedder(ABC):

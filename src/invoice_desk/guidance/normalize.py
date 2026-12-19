@@ -79,6 +79,28 @@ def clean_raw(text: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+_BIDI = re.compile(r"[‎‏‪-‮⁦-⁩﻿]")
+_FLIPPED_LAM_ALEF = re.compile("ا([أإآ])ل")   # pypdf writes the ligature lam + hamza-alef as hamza-alef + lam: الإل comes out as اإلل
+
+
+def embed_query_text(text: str) -> str:
+    """The query as the embedding model should see it: the text as typed, with only light cleanup (NFKC, bidi marks, tatweel,
+    diacritics, spaces). None of the BM25-only steps of normalize() (alef and yeh folding, ة to ه, the lam-alef swap, digits,
+    dropping punctuation) are applied, because the model reads real words."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = _BIDI.sub("", text).translate(_ARABIC_MARKS)
+    return " ".join(text.split())
+
+
+def embed_passage_text(text: str) -> str:
+    """A copy of a passage for the embedding model: NFKC, bidi marks and tatweel removed, flipped lam-alef from pypdf undone,
+    everything else kept (diacritics, punctuation, line breaks). Only the clearly flipped pattern is repaired: a bare لا / ال
+    cannot be told apart from the real word, so it is left alone. The stored raw text is never changed."""
+    text = unicodedata.normalize("NFKC", text or "").replace("ـ", "")
+    text = _BIDI.sub("", text)
+    return _FLIPPED_LAM_ALEF.sub("ال\\1", text)
+
+
 def detect_lang(text: str) -> str:
     """'ar' when most letters are Arabic, otherwise 'en'."""
     ar = len(_ARABIC_LETTER.findall(text or ""))

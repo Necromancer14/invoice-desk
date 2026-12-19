@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from invoice_desk.guidance.embed import EmbedderUnavailable, LocalOnnxEmbedder, NoEmbedder, build_embedder, fingerprint  # noqa: E402
+from invoice_desk.guidance.embed import EmbedderUnavailable, LocalOnnxEmbedder, NoEmbedder, build_embedder, passage_fingerprint, passages_to_embed  # noqa: E402
 from invoice_desk.guidance.ingest import ingest_pdf, rules_chunks  # noqa: E402
 from invoice_desk.guidance.store import IndexMismatch, SqliteStore  # noqa: E402
 
@@ -27,11 +27,11 @@ DEFAULT_OUT = ROOT / "data" / "guidance" / "index.sqlite"
 def embed_missing(store: SqliteStore, embedder, batch: int = 16) -> int:
     """Give every chunk of the index, and every rules chunk, a vector from the embedder. Returns how many were embedded."""
     have = store.vector_info()
-    todo = [c for c in [*store.iter_chunks("pdf"), *rules_chunks()] if have.get(c.chunk_id) != fingerprint(c.text_raw)]
+    todo = [c for c in [*store.iter_chunks("pdf"), *rules_chunks()] if have.get(c.chunk_id) != passage_fingerprint(c.text_raw)]
     for start in range(0, len(todo), batch):
         part = todo[start:start + batch]
-        vecs = embedder.embed_passages([c.text_raw for c in part])
-        store.put_vectors([(c.chunk_id, fingerprint(c.text_raw), v) for c, v in zip(part, vecs)])
+        vecs = embedder.embed_passages(passages_to_embed(part))      # the repaired copy of the raw text, never text_norm
+        store.put_vectors([(c.chunk_id, passage_fingerprint(c.text_raw), v) for c, v in zip(part, vecs)])
     return len(todo)
 
 

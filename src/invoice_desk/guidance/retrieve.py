@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Hashable, Sequence
 
-from .embed import Embedder, EmbedderUnavailable, NoEmbedder, fingerprint
+from .embed import Embedder, EmbedderUnavailable, NoEmbedder, passage_fingerprint, passages_to_embed
 from .ingest import rules_chunks
-from .normalize import tokenize
+from .normalize import embed_query_text, tokenize
 from .stopwords import content_tokens
 from .store import GuidanceStore, Hit, IndexMismatch, SqliteStore
 
@@ -127,11 +127,11 @@ class Retriever:
         file did not already carry their vectors. Returns how many were embedded."""
         with self._lock:
             have = self.store.vector_info()
-            todo = [c for c in self.store.iter_chunks() if have.get(c.chunk_id) != fingerprint(c.text_raw)]
+            todo = [c for c in self.store.iter_chunks() if have.get(c.chunk_id) != passage_fingerprint(c.text_raw)]
             for start in range(0, len(todo), 32):
                 part = todo[start:start + 32]
-                vecs = embedder.embed_passages([c.text_raw for c in part])
-                self.store.put_vectors([(c.chunk_id, fingerprint(c.text_raw), v) for c, v in zip(part, vecs)])
+                vecs = embedder.embed_passages(passages_to_embed(part))
+                self.store.put_vectors([(c.chunk_id, passage_fingerprint(c.text_raw), v) for c, v in zip(part, vecs)])
             return len(todo)
 
     # ---- search
@@ -148,7 +148,7 @@ class Retriever:
         if mode in ("hybrid", "auto") and not isinstance(emb, NoEmbedder):
             try:
                 self.ensure_vectors(emb)
-                qvec = emb.embed_query(query)
+                qvec = emb.embed_query(embed_query_text(query))      # as typed, lightly cleaned: never the BM25 text
             except (EmbedderUnavailable, IndexMismatch) as exc:
                 note = f"hybrid search was not available ({exc}); used BM25 only"
         elif mode == "hybrid":
@@ -225,7 +225,7 @@ def open_guidance(index_path: str | Path | None = None, embedder: Embedder | Non
             chunks = list(disk.iter_chunks("pdf"))
             store.add(chunks)
             if use_vectors:
-                want = {c.chunk_id: fingerprint(c.text_raw) for c in store.iter_chunks()}
+                want = {c.chunk_id: passage_fingerprint(c.text_raw) for c in store.iter_chunks()}
                 store.put_vectors([(i, f, v) for i, f, v in disk.iter_vectors() if want.get(i) == f])
         finally:
             disk.close()

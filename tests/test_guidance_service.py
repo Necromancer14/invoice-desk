@@ -12,7 +12,7 @@ from fake_embedder import FakeEmbedder, vec
 from invoice_desk.api import create_app
 from invoice_desk.desk import Desk
 from invoice_desk.guidance import answer as ans
-from invoice_desk.guidance.embed import E5_ID, fingerprint
+from invoice_desk.guidance.embed import E5_ID, passage_fingerprint
 from invoice_desk.guidance.ingest import Chunk
 from invoice_desk.guidance.normalize import normalize
 from invoice_desk.guidance.retrieve import RetrievalConfig
@@ -38,7 +38,7 @@ def make_index(path, embedder_id="none", with_vectors=False):
     chunks += [pdf_chunk(f"fill-{i}", f"Other page {i} about shipping pallets and warehouse labels.", 30 + i) for i in range(10)]
     s.add(chunks)
     if with_vectors:
-        s.put_vectors([(c.chunk_id, fingerprint(c.text_raw), vec(c.text_raw)) for c in chunks])
+        s.put_vectors([(c.chunk_id, passage_fingerprint(c.text_raw), vec(c.text_raw)) for c in chunks])
     s.close()
     return path
 
@@ -128,7 +128,8 @@ def test_an_index_this_version_cannot_read_leaves_the_rules_corpus_and_a_note(tm
     assert g.ask("What does the VAT rate check do?")["answered"]
 
 
-def test_local_mode_without_the_extra_degrades_to_bm25_and_says_so(index):
+def test_local_mode_without_the_extra_degrades_to_bm25_and_says_so(index, tmp_path, monkeypatch):
+    monkeypatch.setenv("INVOICE_DESK_EMBED_MODEL_DIR", str(tmp_path / "no-model"))   # a developer machine may have the real model
     g = Guidance(index, mode="local", config=CFG)                 # the rag extra and the model are not here
     s = g.status()
     assert s["mode"] == "bm25" and s["embed"] == "local" and any("not available" in n for n in s["notes"])

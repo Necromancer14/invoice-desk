@@ -54,7 +54,8 @@ def main() -> int:
     a = ap.parse_args()
     if a.what == "ask":
         return ask(a)
-    store = SqliteStore(a.index)
+    from invoice_desk.guidance.retrieve import _index_meta
+    store = SqliteStore(a.index, embedder=_index_meta(a.index).get("embedder", "none"))     # read whatever built the vectors
     try:
         chunks = list(store.iter_chunks("pdf"))
         if a.what == "flagged":
