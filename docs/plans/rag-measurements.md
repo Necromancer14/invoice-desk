@@ -108,6 +108,22 @@ The current server peak is the 140 MB you quoted; I did not re-measure it. Addin
 
 Two things to settle before shipping the local model: the Xenova repository states no licence itself, so either accept that it follows the MIT upstream or export and quantise the ONNX from `intfloat/multilingual-e5-small` ourselves; and the Docker build would have to download it (with a sha256 check, like the PDFs). jina-embeddings-v3 and jina-reranker-v2 (listed by fastembed) are CC-BY-NC and are out. `bge-reranker-v2-m3-int8` is Apache-2.0 but 570 MB, so rerank stays an eval-only experiment.
 
+### Model licence decision and files (owner's decision after step 1)
+
+Accepted: use the upstream `intfloat/multilingual-e5-small` (MIT) through the Xenova ONNX export. The Xenova page has no licence tag
+of its own; the owner treats it as following its MIT upstream. Not independently verified beyond that.
+
+- Upstream model and licence: https://huggingface.co/intfloat/multilingual-e5-small (MIT)
+- ONNX export used: https://huggingface.co/Xenova/multilingual-e5-small, revision `761b726dd34fb83930e26aab4e9ac3899aa1fa78`
+- Files used by the spike, hashed from the downloaded copies (sha256 computed locally, not compared with any published value):
+
+| File in the Xenova repository | Size (bytes) | sha256 |
+|---|---:|---|
+| `onnx/model_quantized.onnx` | 118,308,185 | `f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193` |
+| `sentencepiece.bpe.model` | 5,069,051 | `cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865` |
+
+- Step 4 will use `onnxruntime` and `sentencepiece` directly (no fastembed, no Hugging Face `tokenizers`).
+
 ## 5. Other findings that change the plan
 
 - SQLite FTS5 is available in the Python used here (`create virtual table ... using fts5` works). CI and the Docker `python:3.12-slim` image still need the same check in step 3.
