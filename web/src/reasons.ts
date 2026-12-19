@@ -55,6 +55,7 @@ export const REASONS = [
   tk("Phase 2 fields present (not verified)"),
   tk("QR tags are out of order"),
   tk("QR has no {qrtag}"),
+  tk("QR {qrtag} is not valid UTF-8 text"),
   tk("QR length counts letters, not bytes: {qrtag}: length says {stated}, the value is {actual} bytes"),
   tk("QR VAT {qr} vs printed {printed}"),
   tk("QR date {qr} vs printed issue date {printed}"),

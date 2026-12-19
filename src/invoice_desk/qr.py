@@ -101,6 +101,18 @@ def _values(entries, errors: str = "replace") -> dict:
     return {TAGS[tag]: v.decode("utf-8", errors) for tag, _n, v in entries if tag in TAGS}
 
 
+def _bad_text(entries) -> list[str]:
+    """Sentences for tags 1 to 5 whose bytes are not valid UTF-8 (they would otherwise decode with replacement characters)."""
+    out = []
+    for tag, _n, v in entries:
+        if tag in TAGS:
+            try:
+                v.decode("utf-8")
+            except UnicodeDecodeError:
+                out.append(f"QR {TAG_WORDS[tag]} is not valid UTF-8 text")
+    return list(dict.fromkeys(out))
+
+
 def _phase2(entries) -> list[int]:
     return sorted({tag for tag, _n, _v in entries if tag in PHASE2_TAGS})
 
@@ -120,20 +132,24 @@ def inspect(payload: str | None) -> dict:
         return {"values": None, "problems": ["QR payload is not valid base64"], "recovered": False, "phase2": []}
     by_bytes = _entries_by_bytes(raw)
     if by_bytes is not None and _clean(by_bytes):
+        bad = _bad_text(by_bytes)
+        if bad:
+            return {"values": None, "problems": bad, "recovered": False, "phase2": _phase2(by_bytes)}
         return {"values": _values(by_bytes), "problems": [], "recovered": False, "phase2": _phase2(by_bytes)}
     by_letters = _entries_by_letters(raw)
     if by_letters is not None and _clean(by_letters):
-        try:
-            values = _values(by_letters, "strict")
-        except UnicodeDecodeError:
-            values = None
+        bad = _bad_text(by_letters)
+        if bad:
+            return {"values": None, "problems": bad, "recovered": False, "phase2": _phase2(by_letters)}
         wrong = [(t, n, len(v)) for t, n, v in by_letters if t in TAG_WORDS and n != len(v)]
-        if values is not None and wrong:
-            return {"values": values, "recovered": True, "phase2": _phase2(by_letters), "problems": [
+        if wrong:
+            return {"values": _values(by_letters, "strict"), "recovered": True, "phase2": _phase2(by_letters), "problems": [
                 f"QR length counts letters, not bytes: {TAG_WORDS[t]}: length says {n}, the value is {size} bytes" for t, n, size in wrong]}
     if by_bytes is None:
         return {"values": None, "problems": ["QR payload is cut short: an entry runs past the end"], "recovered": False, "phase2": []}
-    return {"values": _values(by_bytes) or None, "problems": _structure(by_bytes), "recovered": False, "phase2": _phase2(by_bytes)}
+    bad = _bad_text(by_bytes)
+    values = None if bad else _values(by_bytes) or None
+    return {"values": values, "problems": list(dict.fromkeys(_structure(by_bytes) + bad)), "recovered": False, "phase2": _phase2(by_bytes)}
 
 
 def decode(payload: str | None) -> dict | None:

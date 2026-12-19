@@ -123,6 +123,70 @@ def test_unknown_repeated_and_unordered_tags():
     assert run(extra)[0] == run(twice)[0] == run(swapped)[0] == "fail"
 
 
+# ---- tags 1 to 5 must be valid UTF-8 (no replacement characters) -------------------------------------------------
+def raw_payload(values: dict, letters_tag1: int | None = None) -> str:
+    """Tags 1 to 5 from raw bytes (so tests can put in invalid UTF-8)."""
+    out = bytearray()
+    for tag in range(1, 6):
+        v = values[tag]
+        out += bytes([tag, letters_tag1 if (tag == 1 and letters_tag1 is not None) else len(v)]) + v
+    return base64.b64encode(bytes(out)).decode("ascii")
+
+
+GOOD_RAW = {1: NAME.encode(), 2: VAT.encode(), 3: STAMP.encode(), 4: b"115.00", 5: b"15.00"}
+
+
+@pytest.mark.parametrize("tag,word", [(1, "seller name"), (2, "VAT number"), (3, "time stamp"), (4, "total"), (5, "VAT amount")])
+def test_invalid_utf8_in_tags_1_to_5_is_rejected(tag, word):
+    payload = raw_payload({**GOOD_RAW, tag: b"20\xff\xfe\xc3"})
+    info = qr.inspect(payload)
+    assert info["problems"] == [f"QR {word} is not valid UTF-8 text"]
+    assert info["values"] is None and qr.decode(payload) is None
+    assert run(payload) == ("fail", f"QR {word} is not valid UTF-8 text")
+
+
+def test_invalid_utf8_in_tag_3_is_not_accepted_with_replacement_characters():
+    stamp = STAMP.encode()[:-3] + b"\xff\xfe\xfd"
+    payload = raw_payload({**GOOD_RAW, 3: stamp})
+    assert "�" not in str(qr.inspect(payload)["values"])
+    assert qr.inspect(payload)["problems"] == ["QR time stamp is not valid UTF-8 text"]
+
+
+def test_two_bad_tags_are_both_named():
+    payload = raw_payload({**GOOD_RAW, 3: b"\xff", 4: b"\xc3"})
+    assert qr.inspect(payload)["problems"] == ["QR time stamp is not valid UTF-8 text", "QR total is not valid UTF-8 text"]
+
+
+def test_invalid_utf8_next_to_a_structure_problem_reports_both():
+    payload = base64.b64encode(base64.b64decode(raw_payload({**GOOD_RAW, 3: b"\xff"})) + bytes([10, 1]) + b"x").decode()
+    problems = qr.inspect(payload)["problems"]
+    assert "QR has an unknown tag (10)" in problems and "QR time stamp is not valid UTF-8 text" in problems
+
+
+def test_letters_recovery_still_works_and_stays_strict():
+    assert qr.inspect(letters_payload())["recovered"] is True
+    # the same letters-counted layout, but tag 3 holds invalid UTF-8: rejected, not recovered with replacement characters
+    # (tag 3 is b"\xc3(" with length 1: a lead byte followed by a non-continuation byte, which counts as one "letter")
+    out = bytearray()
+    for tag, v, n in [(1, GOOD_RAW[1], 11), (2, GOOD_RAW[2], None), (3, b"\xc3(", 1), (4, GOOD_RAW[4], None), (5, GOOD_RAW[5], None)]:
+        out += bytes([tag, len(v) if n is None else n]) + v
+    info = qr.inspect(base64.b64encode(bytes(out)).decode())
+    assert info["values"] is None and not info["recovered"]
+    assert info["problems"] == ["QR time stamp is not valid UTF-8 text"]
+
+
+def test_phase_2_bytes_are_still_never_decoded():
+    # tags 6 to 9 are not UTF-8 and must not be flagged
+    assert qr.inspect(build_p2((6, 7, 8, 9)))["problems"] == []
+
+
+def test_the_new_sentence_has_an_arabic_translation_with_the_same_placeholders():
+    import json
+    from pathlib import Path
+    ar = json.loads((Path(__file__).resolve().parents[1] / "web" / "src" / "locales" / "ar.json").read_text(encoding="utf-8"))
+    assert "{qrtag}" in ar["QR {qrtag} is not valid UTF-8 text"]
+
+
 # ---- ZATCA Phase 2: tags 6 to 9 are raw bytes, accepted after tag 5, never decoded or verified ----------------------
 NOTE = "Phase 2 fields present (not verified)"
 BAD_UTF8 = {6: b"\xff\xfe\xfd", 7: b"\x30\x45\x02\x21\x00\x80", 8: b"\xc3", 9: b"\xff" * 70}  # none of it is valid UTF-8

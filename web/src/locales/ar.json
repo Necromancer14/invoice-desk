@@ -659,6 +659,7 @@
   "Phase 2 fields present (not verified)": "حقول المرحلة الثانية موجودة (لم يتم التحقق منها)",
   "QR tags are out of order": "وسوم رمز الاستجابة السريعة غير مرتبة",
   "QR has no {qrtag}": "لا يحتوي رمز الاستجابة السريعة على {qrtag}",
+  "QR {qrtag} is not valid UTF-8 text": "{qrtag} في رمز الاستجابة السريعة ليس نصا صالحا بترميز UTF-8",
   "QR length counts letters, not bytes: {qrtag}: length says {stated}, the value is {actual} bytes": "طول الحقل في رمز الاستجابة السريعة يحسب الحروف لا البايتات: {qrtag}: الطول المذكور {stated} وقيمته {actual} بايت",
   "seller name": "اسم البائع",
   "time stamp": "الطابع الزمني",

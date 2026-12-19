@@ -82,6 +82,7 @@ QR_LETTERS = "AQvZhdmC2YfZiSDYp9mE2YbYrtmE2KkCDzMwMDAwMDAwMDAwMDAwMwMUMjAyNi0xMi
 _GOOD = base64.b64decode(QR)
 QR_NO_TOTAL = base64.b64encode(_GOOD[: _GOOD.index(b"\x04\x06")]).decode()
 QR_CUT = base64.b64encode(_GOOD[:-3]).decode()
+QR_BAD_UTF8 = base64.b64encode(_GOOD.replace(b"2026-09-01T10:00:00Z", b"2026-09-01T10:00:\xff\xfe\xfd")).decode()
 QR_ODD_TAGS = base64.b64encode(bytes([10, 1]) + b"x" + bytes([2, 1]) + b"y" + _GOOD).decode()
 # Phase 2 tags 6 to 9 (raw bytes, not UTF-8) after a code that agrees with BASE, and after one that does not; and a repeated one
 _P2 = bytes([6, 3]) + b"\xff\xfe\x00" + bytes([7, 2]) + b"\x80\x81" + bytes([8, 1]) + b"\xc3" + bytes([9, 1]) + b"\xff"
@@ -101,7 +102,7 @@ EXTRA_RULES = [
 ]
 RULES = [dict(r, enabled=True) for r in DEFAULT_RULES] + [dict(r, enabled=True, message="") for r in EXTRA_RULES]
 VARIANTS = [
-    {}, dict(qr_payload=QR_LETTERS), dict(qr_payload=QR_NO_TOTAL), dict(qr_payload=QR_CUT), dict(qr_payload=QR_ODD_TAGS),
+    {}, dict(qr_payload=QR_LETTERS), dict(qr_payload=QR_NO_TOTAL), dict(qr_payload=QR_CUT), dict(qr_payload=QR_ODD_TAGS), dict(qr_payload=QR_BAD_UTF8),
     dict(qr_payload=QR_P2_AGREES), dict(qr_payload=QR_P2_DIFFERS), dict(qr_payload=QR_P2_TWICE),
     dict(seller_vat="12345"), dict(seller_vat=None), dict(buyer_vat="999"), dict(vat_amount=10.0, total=1010.0),
     dict(vat_amount=None), dict(subtotal=None), dict(total=2000.0), dict(subtotal=900.0, total=1035.0, vat_amount=135.0),
