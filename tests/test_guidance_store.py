@@ -155,7 +155,7 @@ def test_odd_queries_never_raise(store, query):
 def test_operator_words_are_plain_words(store):
     store.add([chunk("a", "this and that"), chunk("b", "something else")])
     assert fts_query("this AND NOT that") == '"this" OR "and" OR "not" OR "that"'
-    assert [h.chunk.chunk_id for h in bm25(store, "AND")] == ["a"]
+    assert [h.chunk.chunk_id for h in bm25(store, "AND", stopwords=False)] == ["a"]
     assert fts_query("") is None and fts_query("?!") is None
 
 
@@ -219,7 +219,7 @@ def test_index_file_roundtrip_and_meta(tmp_path):
     path = tmp_path / "idx" / "index.sqlite"
     s = SqliteStore(path)
     s.add([chunk("a", "alpha beta")])
-    assert s.meta() == {"schema_version": "1", "chunker_version": CHUNKER_VERSION, "normalizer_version": "1", "embedder": "none"}
+    assert s.meta() == {"schema_version": "2", "chunker_version": CHUNKER_VERSION, "normalizer_version": "1", "embedder": "none"}
     s.close()
     again = SqliteStore(path)
     assert again.get("a") is not None and bm25(again, "alpha")[0].chunk.chunk_id == "a"
