@@ -45,16 +45,57 @@ def load_sources(path: Path | None) -> dict[str, dict]:
 
 
 # ------------------------------------------------------------------------------------------------ extractive
+_SENTENCE_END = re.compile(r"(?<=[.!?؟۔])\s+")
+_TERMINAL = ".!?؟۔"
+
+
+def _units(text: str) -> list[tuple[int, int, bool]]:
+    """Sentences of the text as (start, end, is_heading) spans into the text. A heading is a short line with no colon and no
+    closing punctuation (a title such as "VAT rate" or "2.11 UUID")."""
+    out: list[tuple[int, int, bool]] = []
+    pos = 0
+    for line in text.split("\n"):
+        start, line_end = pos, pos + len(line)
+        pos = line_end + 1
+        if not line.strip():
+            continue
+        body = line.strip()
+        heading = len(body.split()) <= 8 and ":" not in body and body[-1] not in _TERMINAL
+        lead = len(line) - len(line.lstrip())
+        begin = start + lead
+        for m in _SENTENCE_END.finditer(line.rstrip()):
+            cut = start + m.start()
+            if cut > begin:
+                out.append((begin, cut, False))
+            begin = start + m.end()
+        stop = start + len(line.rstrip())
+        if stop > begin:
+            out.append((begin, stop, heading))
+    return out
+
+
 def snippet(text_raw: str, shared: list[str], limit: int = SNIPPET_CHARS) -> str:
-    """A short, verbatim piece of the passage: the line with the most words in common with the question, cut at a word
-    boundary. Always a substring of text_raw."""
-    lines = [ln for ln in text_raw.split("\n") if ln.strip()] or [text_raw]
+    """A short, verbatim piece of the passage: the best matching one or two consecutive sentences for the question, never a title
+    line on its own, cut at a word boundary. Always a substring of text_raw."""
+    units = _units(text_raw)
+    body = [u for u in units if not u[2]] or units       # a passage that is only a title keeps it
+    if not body:
+        return collapse(text_raw)[:limit]
     want = set(shared)
-    best = max(lines, key=lambda ln: len(want & set(tokenize(ln))))
-    best = best.strip()
-    if len(best) <= limit:
-        return best
-    cut = best[:limit]
+    gain = [want & set(tokenize(text_raw[a:b])) for a, b, _ in body]
+    best_i = max(range(len(body)), key=lambda i: (len(gain[i]), -i))     # most shared words; the earlier one on a tie
+    out = text_raw[body[best_i][0]:body[best_i][1]]
+    # a second, neighbouring sentence is added when it brings another shared word and the pair still fits
+    for j in (best_i + 1, best_i - 1):
+        if 0 <= j < len(body) and gain[j] - gain[best_i]:
+            a, b = sorted((best_i, j))
+            if body[a][2] == body[b][2]:
+                pair = text_raw[body[a][0]:body[b][1]]
+                if len(pair) <= limit:
+                    return pair
+    if len(out) <= limit:
+        return out
+    cut = out[:limit]
     return cut[:cut.rfind(" ")] if " " in cut else cut       # no ellipsis: the snippet stays an exact part of the passage
 
 

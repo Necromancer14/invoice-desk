@@ -148,6 +148,34 @@ def test_a_snippet_is_cut_at_a_word_and_stays_inside_the_passage():
     assert len(s) <= 60 and s in text and not s.endswith(" ")
 
 
+def test_a_rule_card_quotes_what_the_rule_does_not_just_its_title(tmp_path):
+    out = Guidance(tmp_path / "missing.sqlite", mode="off").ask("What does the VAT rate check do?")
+    top = out["passages"][0]
+    assert top["section"] == "vat_rate"
+    assert top["snippet"].strip().lower() != "vat rate" and len(top["snippet"].split()) > 3
+
+
+def test_a_snippet_is_never_the_title_line_alone():
+    text = "2.11 UUID\nA universally unique identifier is a 128-bit number. It is stored inside the XML invoice."
+    assert ans.snippet(text, ["uuid"]) != "2.11 UUID"
+    assert ans.snippet(text, ["uuid"]) in text and "identifier" in ans.snippet(text, ["uuid"])
+    assert ans.snippet("Credit notes", ["credit"]) == "Credit notes"       # a passage that is only a title keeps it
+
+
+def test_a_snippet_is_the_best_one_or_two_sentences_for_the_question():
+    text = ("Heading here\nThe seller name is printed at the top. Totals are shown at the bottom of the page. "
+            "The QR code holds the seller name, the VAT number and the timestamp. It is read by the scanner.")
+    s = ans.snippet(text, ["qr", "code", "timestamp"])
+    assert s in text and s.startswith("The QR code holds") and "Totals" not in s
+    both = ans.snippet(text, ["qr", "scanner"])                              # two shared words in two neighbouring sentences
+    assert both == "The QR code holds the seller name, the VAT number and the timestamp. It is read by the scanner."
+
+
+def test_a_guideline_snippet_picks_the_sentence_with_the_answer(g):
+    s = g.ask("Where is the UUID stored?")["passages"][0]["snippet"]
+    assert s in UUID_TEXT and s != "2.11 UUID" and "stored" in s
+
+
 def test_sources_file_adds_title_and_link(tmp_path, index):
     src = tmp_path / "sources.json"
     src.write_text(json.dumps([{"file": "zatca-guide.pdf", "title": "ZATCA Guide", "url": "https://example.test/guide", "sha256": "x"}]), encoding="utf-8")
