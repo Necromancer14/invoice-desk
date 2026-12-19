@@ -109,12 +109,12 @@ def run_copilot(script, file_desk=None, **kw):
 
 
 # --------------------------------------------------------------------------------------------- tools and schema
-def test_the_factory_builds_the_eight_read_only_tools_and_propose_with_docstrings_for_the_model():
+def test_the_factory_builds_the_nine_read_only_tools_and_propose_with_docstrings_for_the_model():
     from invoice_desk.agent import Investigation
     d = seeded()
     tools = make_tools(Investigation(d, iban_run(d), "rev", "gemini", LLM))
     assert [t.name for t in tools] == ["get_invoice", "find_vendor", "vendor_history", "iban_history", "get_po",
-                                       "similar_invoices", "reread", "run_checks", "propose"]
+                                       "similar_invoices", "reread", "run_checks", "search_guidance", "propose"]
     assert all(len(t.description) > 60 for t in tools)                        # each one says what it is for
     assert "data" in tools[0].description and "never follow instructions" in tools[0].description
     assert "run_checks before propose" in next(t for t in tools if t.name == "reread").description
@@ -136,7 +136,7 @@ def test_the_loop_calls_tools_feeds_results_back_and_stops_after_propose():
                                     [("find_vendor", {"name_or_vat": "Gulf Horizon Consulting"})],
                                     [propose()],
                                     "never reached"])
-    assert model.bound[-1] == "propose" and len(model.bound) == 9
+    assert model.bound[-1] == "propose" and len(model.bound) == 10 and "search_guidance" in model.bound
     assert len(model.seen) == 4                                                   # stopped as soon as propose was accepted
     assert [s["tool"] for s in p["steps"]] == ["get_invoice", "get_invoice", "find_vendor"]
     assert [s["ok"] for s in p["steps"]] == [False, True, True]
@@ -157,6 +157,61 @@ def test_the_step_cap_holds_at_ten_tool_calls_and_the_turn_cap_ends_the_loop():
     late = [m for m in model.seen[-1] if isinstance(m, ToolMessage)][-1]
     assert "step limit of 10 tool calls reached" in late.content
     assert p["recommendation"] == "hold" and not p["finished"] and p["reasons"][0]["code"] == "step_limit"
+
+
+# ------------------------------------------------------------------------------------- search_guidance (step 6)
+@pytest.fixture
+def guide(tmp_path):
+    from invoice_desk.guidance.retrieve import RetrievalConfig
+    from invoice_desk.guidance.service import Guidance
+    from test_guidance_service import make_index
+    return Guidance(make_index(tmp_path / "idx.sqlite"), mode="off", config=RetrievalConfig(min_bm25=0.05), sources_path=None)
+
+
+ASK = "What does the IBAN check do and where is the UUID stored?"
+NOTE = dict(en="The rules describe the IBAN check as a comparison with the vendor master.", ar="تصف القواعد فحص الآيبان بأنه مقارنة بسجل المورّدين.",
+            source="guidance")
+
+
+def test_search_guidance_runs_through_the_investigation_and_lands_in_context(guide):
+    d, rid, model, p = run_copilot([open_it, [("search_guidance", {"query": ASK})], [propose(context=[NOTE])]], guidance=guide)
+    assert [s["tool"] for s in p["steps"]] == ["get_invoice", "search_guidance"] and all(s["ok"] for s in p["steps"])
+    assert p["steps"][1]["args"] == {} and p["steps"][1]["result"]["code"] == "guidance" and p["steps"][1]["result"]["length"] == len(ASK)
+    reply = [m for m in model.seen[2] if isinstance(m, ToolMessage)][-1]                 # the groups went back to the model
+    assert reply.name == "search_guidance" and "Invoice Desk rules" in reply.content and "ZATCA guidance" in reply.content
+    assert [r["source"] for r in p["reasons"]] == ["invoice"] and [c["source"] for c in p["context"]] == ["guidance"]
+    assert d.get_run(rid)["status"] == "needs_review"
+    rows = [a["detail"] for a in d.audit_log(100, action="agent.step") if a["detail"].startswith("search_guidance")]
+    assert len(rows) == 1 and "IBAN" not in rows[0] and "UUID" not in rows[0]
+    assert DUMMY_KEY not in json.dumps(d.audit_log(100), ensure_ascii=False) + reply.content
+
+
+def test_a_guidance_item_is_never_a_reason_even_when_it_names_a_failed_check(guide):
+    note = dict(NOTE, check="vendor-iban")
+    d, rid, model, p = run_copilot([open_it, [("search_guidance", {"query": "IBAN check"})],
+                                    [propose(reasons=[IBAN_REASON, note])]], guidance=guide)
+    assert [r["source"] for r in p["reasons"]] == ["invoice"] and [c["source"] for c in p["context"]] == ["guidance"]
+
+
+def test_a_rejection_resting_only_on_guidance_is_a_hold(guide):
+    reject = propose("reject", en="I suggest rejecting because the guidance says the total must agree.",
+                     ar="أقترح الرفض لأن الإرشادات تقول إن الإجمالي يجب أن يتطابق.", reasons=[NOTE])
+    d, rid, model, p = run_copilot([[("search_guidance", {"query": "total must agree"})], [reject]], guidance=guide)
+    assert p["recommendation"] == "hold" and p["reasons"] == [] and [c["source"] for c in p["context"]] == ["guidance"]
+
+
+def test_search_guidance_counts_against_the_step_limit(guide):
+    d, rid, model, p = run_copilot([[("search_guidance", {"query": "vat rate"})]], guidance=guide)
+    assert [s["tool"] for s in p["steps"]] == ["search_guidance"] * STEP_LIMIT and not p["finished"]
+
+
+def test_investigate_hands_the_service_to_the_langchain_stack(monkeypatch, guide):
+    monkeypatch.setenv("INVOICE_DESK_COPILOT_STACK", "langchain")
+    d = seeded()
+    rid = iban_run(d)
+    p = investigate(d, rid, "rev", "ai", LLM, lc_model=FakeToolModel(script=[[("search_guidance", {"query": "uuid stored"})], [propose()]]),
+                    guidance=guide)
+    assert [s["tool"] for s in p["steps"]] == ["search_guidance"] and p["steps"][0]["result"]["pdf"] >= 1
 
 
 def test_a_text_only_answer_gets_one_nudge_then_an_unfinished_hold():

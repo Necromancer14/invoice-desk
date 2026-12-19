@@ -51,6 +51,33 @@ def explain_rules() -> list[dict]:
     return [{"name": r["name"], "type": RULE_TYPES[r["type"]]["label"], "if_fails": r["severity"], "params": r["params"]} for r in _RULES]
 
 
+_GUIDANCE = None
+
+
+def _guidance():
+    """Opened on first use: the rules corpus always, plus the PDF index named by INVOICE_DESK_GUIDANCE_INDEX (default
+    data/guidance/index.sqlite) when it exists. BM25 only unless INVOICE_DESK_EMBED=local and the model is installed."""
+    global _GUIDANCE
+    if _GUIDANCE is None:
+        from .guidance.service import Guidance
+        _GUIDANCE = Guidance()
+    return _GUIDANCE
+
+
+@mcp.tool()
+def search_guidance(query: str, k: int = 3) -> dict:
+    """Search what the desk's rules mean and what the ZATCA e-invoicing guidance says, in English or Arabic.
+
+    Returns passages in two groups, each ranked on its own: "Invoice Desk rules" and "ZATCA guidance" (the second is empty when
+    no guidance index is built). Each passage has its document, page, a short verbatim snippet and the official link. Nothing is
+    generated, and `found` is false when nothing relevant was found. Guidance, not legal advice."""
+    from .guidance.service import GuidanceError
+    try:
+        return _guidance().search_groups(query, k=k)
+    except GuidanceError as exc:
+        return {"found": False, "error": str(exc)}
+
+
 def main() -> None:
     mcp.run()
 

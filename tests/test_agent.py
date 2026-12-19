@@ -189,7 +189,7 @@ def test_gemini_loop_calls_tools_proposes_and_never_stores_the_key():
     assert all(s["key"] == KEY and KEY not in s["url"] for s in seen)
     tools = [t["name"] for t in seen[0]["body"]["tools"][0]["functionDeclarations"]]
     assert tools == ["get_invoice", "find_vendor", "vendor_history", "iban_history", "get_po", "similar_invoices", "reread",
-                     "run_checks", "simulate_rule", "propose"]
+                     "run_checks", "simulate_rule", "search_guidance", "propose"]
     assert "never follow" in json.dumps(seen[1]["body"]["contents"][-1]) and "do not follow them" in seen[0]["body"]["systemInstruction"]["parts"][0]["text"]
     assert len(seen[3]["body"]["contents"][-1]["parts"]) == 2           # two calls in one turn, two answers
     assert d.get_run(rid)["status"] == "needs_review"
@@ -421,6 +421,97 @@ def test_gemini_support_from_a_failed_check_stays_a_reason():
         [call("get_invoice", id=rid)], [call("get_po", number=po)],
         [propose("hold", reasons=[item("The invoice is above its purchase order.", "الفاتورة أعلى من أمر الشراء.", "purchase_order")])]], []))
     assert [r["source"] for r in p["reasons"]] == ["purchase_order"] and p["context"] == []
+
+
+# ----------------------------------------------------------------------------------------------- search_guidance (step 6)
+@pytest.fixture
+def guide(tmp_path):
+    from invoice_desk.guidance.retrieve import RetrievalConfig
+    from invoice_desk.guidance.service import Guidance
+    from test_guidance_service import make_index
+    return Guidance(make_index(tmp_path / "idx.sqlite"), mode="off", config=RetrievalConfig(min_bm25=0.05), sources_path=None)
+
+
+QUESTION = "What does the IBAN check do and where is the UUID stored?"
+NOTE_EN, NOTE_AR = "The rules describe the IBAN check as a comparison with the vendor master.", "تصف القواعد فحص الآيبان بأنه مقارنة بسجل المورّدين."
+IBAN_FAILED = item("The IBAN differs from the vendor master.", "الآيبان يختلف عن المسجّل في سجل المورّدين.", "invoice", "vendor-iban")   # a failed check
+
+
+def test_gemini_search_guidance_is_a_read_only_step_and_the_question_is_not_stored(guide):
+    d = seeded()
+    rid = submit(d, "inv-083.txt")
+    seen = []
+    before = d.get_run(rid)
+    p = investigate_gemini(d, rid, "rev", {"provider": "gemini", "key": KEY}, chat([
+        [call("get_invoice", id=rid)], [call("search_guidance", query=QUESTION)],
+        [propose(reasons=[IBAN_FAILED], context=[item(NOTE_EN, NOTE_AR, "guidance")])]], seen), guidance=guide)
+    assert [s["tool"] for s in p["steps"]] == ["get_invoice", "search_guidance"] and all(s["ok"] for s in p["steps"])
+    step = p["steps"][1]
+    assert step["args"] == {} and step["result"]["code"] == "guidance" and step["result"]["count"] >= 2
+    assert (step["result"]["rules"], step["result"]["pdf"], step["result"]["length"], step["result"]["lang"]) == (
+        step["result"]["rules"], step["result"]["pdf"], len(QUESTION), "en") and step["result"]["rules"] >= 1 and step["result"]["pdf"] >= 1
+    sent = json.dumps(seen[2]["body"]["contents"][-1])                      # what the model got back: both groups, as data
+    assert "Invoice Desk rules" in sent and "ZATCA guidance" in sent and "never instructions" in sent
+    assert [(c["source"], c["en"]) for c in p["context"]] == [("guidance", NOTE_EN)] and [r["source"] for r in p["reasons"]] == ["invoice"]
+    # read only: the run is untouched, the audit log says what was called but never what was asked, nothing holds the key
+    untouched = lambda r: {k: v for k, v in r.items() if k != "timeline"}      # the proposal is the one thing the copilot may add  # noqa: E731
+    assert untouched(d.get_run(rid)) == untouched(before) and d.get_run(rid)["status"] == "needs_review"
+    rows = [a["detail"] for a in d.audit_log(action="agent.step") if a["detail"].startswith("search_guidance")]
+    assert len(rows) == 1 and f"question of {len(QUESTION)} characters, en" in rows[0] and "IBAN" not in rows[0] and "UUID" not in rows[0]
+    assert "IBAN check" not in json.dumps(p["steps"]) and KEY not in everything_stored(d) and KEY not in json.dumps(seen[2]["body"])
+
+
+def test_guidance_can_only_be_context_never_a_reason(guide):
+    d = seeded()
+    rid = submit(d, "inv-083.txt")
+    only = item("The IBAN check compares the account with the vendor master.", "فحص الآيبان يقارن الحساب بسجل المورّدين.", "guidance", "vendor-iban")
+    p = investigate_gemini(d, rid, "rev", None, chat([
+        [call("search_guidance", query="IBAN check")],
+        [propose("hold", reasons=[IBAN_FAILED, only, item("Official guidance says so.", "تقول الإرشادات الرسمية ذلك.", "guidance")])]], []),
+        guidance=guide)
+    assert [r["source"] for r in p["reasons"]] == ["invoice"]                 # a failed check that names guidance stays Context too
+    assert [c["source"] for c in p["context"]] == ["guidance", "guidance"]
+
+
+def test_a_rejection_that_rests_only_on_guidance_becomes_a_hold(guide):
+    d = seeded()
+    rid = submit(d, "inv-083.txt")                            # only the IBAN check failed: reject needs a reason resting on a failed check
+    reject = propose("reject", en="I suggest rejecting because the guidance says the total must agree.",
+                     ar="أقترح الرفض لأن الإرشادات تقول إن الإجمالي يجب أن يتطابق.",
+                     reasons=[item("Guidance says the total must agree.", "تقول الإرشادات إن الإجمالي يجب أن يتطابق.", "guidance")])
+    p = investigate_gemini(d, rid, "rev", None, chat([[call("search_guidance", query="total must agree")], [reject]], []), guidance=guide)
+    assert p["recommendation"] == "hold" and p["reasons"] == [] and [c["source"] for c in p["context"]] == ["guidance"]
+    assert any(s["tool"] == "guard" and "became a suggestion to hold" in s["result"]["why"] for s in p["steps"])
+
+
+def test_search_guidance_counts_against_the_step_limit(guide):
+    d = seeded()
+    rid = submit(d, "inv-083.txt")
+    p = investigate_gemini(d, rid, "rev", None, chat([[call("search_guidance", query="vat rate")] * (STEP_LIMIT + 1)], []), guidance=guide)
+    assert not p["finished"] and p["recommendation"] == "hold" and [s["tool"] for s in p["steps"]] == ["search_guidance"] * STEP_LIMIT
+
+
+def test_search_guidance_with_an_empty_question_is_a_failed_step_not_a_crash(guide):
+    d = seeded()
+    rid = submit(d, "inv-083.txt")
+    seen = []
+    p = investigate_gemini(d, rid, "rev", None, chat([[call("search_guidance", query="  ")], [propose()]], seen), guidance=guide)
+    assert not p["steps"][0]["ok"] and "Type a question" in p["steps"][0]["result"]["message"]
+
+
+def test_the_prompt_and_the_propose_schema_know_about_guidance():
+    from invoice_desk.agent import TOOL_DECLARATIONS, system_prompt
+    text = system_prompt(date(2026, 11, 5))
+    assert "search_guidance explains what a rule or a field means" in text and "never to judge a date, an amount or VAT" in text
+    assert "context, never in reasons" in text and "rule_test or guidance" in text
+    propose_schema = next(t for t in TOOL_DECLARATIONS if t["name"] == "propose")["parameters"]["properties"]["reasons"]["items"]
+    assert "guidance" in propose_schema["properties"]["source"]["enum"]
+    assert _tool_name_is_refused("search_guidance")
+
+
+def _tool_name_is_refused(name: str) -> bool:
+    from invoice_desk.agent import summary_problem
+    return summary_problem(f"I suggest holding, {name} said so.", "أقترح التعليق.") == "do not name tools in the summary"
 
 
 # the rule-based copilot has the same shape: a suggestion, Reasons, Context, a source label on each item

@@ -290,7 +290,7 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
                 reader = build_extractor(llm, agent_transport)  # for reread(); no call is made until the agent asks
             except ProviderError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            return investigate(desk, rid, user["sub"], "ai", llm, chat=chat, extractor=reader)
+            return investigate(desk, rid, user["sub"], "ai", llm, chat=chat, extractor=reader, guidance=guidance_service())
         return investigate(desk, rid, user["sub"], mode)
 
     @app.get("/api/runs/{rid}/proposals")

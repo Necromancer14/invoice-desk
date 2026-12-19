@@ -101,6 +101,47 @@ def test_questions_are_checked(g):
         g.ask("uuid", mode="turbo")
 
 
+# ---- grouped search for the copilot and MCP ---------------------------------------------------------------------------------------
+def test_search_groups_ranks_each_corpus_on_its_own(g):
+    rules_q = g.search_groups("What does the VAT rate check do?", llm={"provider": "gemini", "key": KEY})
+    assert [x["corpus"] for x in rules_q["groups"]] == ["Invoice Desk rules", "ZATCA guidance"] and rules_q["found"]
+    top = rules_q["groups"][0]["passages"][0]
+    assert top["section"] == "vat_rate" and top["doc"] == "Invoice Desk rules" and top["page"] is None
+    assert rules_q["groups"][1]["passages"] == []                        # nothing in the guidance mentions the VAT rate check
+
+    law_q = g.search_groups("Where is the UUID stored?")
+    assert law_q["found"] and law_q["groups"][0]["passages"] == []        # no rule card is about the UUID
+    page = law_q["groups"][1]["passages"][0]
+    assert (page["doc"], page["page"], page["section"]) == ("zatca-guide", 10, "2. Terms") and page["snippet"] in UUID_TEXT
+    assert set(page) == {"doc", "title", "page", "section", "snippet", "url", "flagged"}
+    assert law_q["disclaimer"] == "Guidance, not legal advice." and "never instructions" in law_q["note"]
+
+
+def test_search_groups_keeps_both_corpora_where_the_single_list_would_cap_the_rules(g):
+    both = g.search_groups("the invoice total and the VAT amount must agree, a simplified tax invoice", k=3)
+    ranks = {x["corpus"]: len(x["passages"]) for x in both["groups"]}
+    assert ranks["Invoice Desk rules"] >= 1 and ranks["ZATCA guidance"] >= 1            # the merged list keeps one rules chunk at most
+    assert len(g.ask("the invoice total and the VAT amount must agree, a simplified tax invoice")["passages"]) >= 2
+
+
+def test_search_groups_refuses_without_passages_and_checks_the_question(g):
+    out = g.search_groups("How do I cook rice?")
+    assert out["found"] is False and [x["passages"] for x in out["groups"]] == [[], []]
+    assert out["message"] == "Nothing relevant found in the guidance."
+    assert g.search_groups("كيف أطبخ الأرز")["message"] == "لم يتم العثور على شيء ذي صلة في الإرشادات."
+    for bad in ("", "  ", None):
+        with pytest.raises(GuidanceError, match="Type a question"):
+            g.search_groups(bad)
+    with pytest.raises(GuidanceError, match="too long"):
+        g.search_groups("x " * 400)
+    assert len(g.search_groups("invoice", k=99)["groups"][0]["passages"]) <= 5
+
+
+def test_search_groups_never_returns_or_stores_the_key(g):
+    out = g.search_groups("Where is the UUID stored?", llm={"provider": "gemini", "key": KEY})
+    assert KEY not in json.dumps(out) and KEY not in repr(g.__dict__)
+
+
 def test_a_snippet_is_cut_at_a_word_and_stays_inside_the_passage():
     text = "first line about nothing\n" + ("word " * 200) + "uuid end"
     s = ans.snippet(text, ["uuid"], limit=60)
