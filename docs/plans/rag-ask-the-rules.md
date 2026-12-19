@@ -1,6 +1,6 @@
 # Ask the rules: retrieval-augmented answers with citations
 
-(Intended home after approval: `docs/plans/rag-ask-the-rules.md`. Plan mode only lets me write this file, so step 0 copies it.)
+Status: approved by the owner. Steps 0 and 1 done; step 2 onward waits for the owner to read `docs/plans/rag-measurements.md`.
 
 ## Context
 
@@ -31,6 +31,14 @@ Constraints that shape the design (from CLAUDE.md and your brief):
 10. ة to ه on by default, confirmed or reversed by the ablation.
 11. Any signed-in role may ask.
 12. Arabic disclaimer: إرشادات وليست استشارة قانونية
+
+### Step 1 outcome (details and numbers in `docs/plans/rag-measurements.md`; these supersede the text below)
+
+- The six PDFs are 274 pages (66, 67, 35, 23, 11, 72), about 52,000 words: expect a few hundred chunks.
+- **PDF reader is pypdf**, not pypdfium2: pypdfium2 flips the Arabic lam-alef ligature every time, pdfminer returns reversed text. Normaliser gets tatweel removal and a lam-before-alef swap applied to documents and queries.
+- **Embedder is `onnxruntime` + `sentencepiece` directly with `multilingual-e5-small` int8, not fastembed** (fastembed does not list the model, and the Hugging Face `tokenizers` library alone costs about 270 MB). Measured 239 MB resident, 327 MB peak for the query path in a bare process; estimated 350 MB steady and 440 MB at load for the server. Model load is 2.2 s, about 18 s under a 0.1 core cap.
+- **Gate result: the Render demo is BM25 only.** Hybrid is for hosts with about 1 GB or an embedding key. The `rag` extra becomes `onnxruntime`, `sentencepiece`, `numpy`.
+- Open licence point: the ONNX export (Xenova) has no licence tag; its MIT upstream does.
 
 Working rules for this phase: pull `dev` first (it moved: QR Phase 2 tags commit a318d42). Stage files by name only, never `git add -A` or `git add .`. Step 0 and step 1 only, then stop with the measurements report.
 
