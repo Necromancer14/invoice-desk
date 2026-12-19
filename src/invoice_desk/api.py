@@ -19,6 +19,7 @@ from .db import dumps, loads
 from .desk import MAX_BYTES, Desk, DeskError
 from .agent import investigate
 from .evaluation import ai_history, evaluate, evaluate_ai, evaluate_copilot_ai, evaluated_ids, save_ai_rows
+from .guidance.service import Guidance, GuidanceError
 from .providers import ProviderError, build_extractor, build_tool_chat, public_providers
 from .rules import HELP_FUNCS, RULE_TYPES
 from .samples import DEMO_SET, demo_plan, list_samples, sample_bytes
@@ -91,9 +92,11 @@ def _int(body: dict, key: str, default: int, lo: int, hi: int) -> int:
 
 
 def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: int = 40, eval_transport=None,
-               agent_transport=None, demo_autoload: bool = False) -> FastAPI:
+               agent_transport=None, demo_autoload: bool = False, guidance: Guidance | None = None) -> FastAPI:
     """eval_transport: an httpx transport for the AI evaluation's provider calls (tests use a fake one).
     agent_transport: the same for the review copilot's Gemini calls, in the review panel and its evaluation.
+    guidance: the "Ask the rules" service; by default one is built on first use from the environment (INVOICE_DESK_EMBED,
+    INVOICE_DESK_GUIDANCE_INDEX).
     demo_autoload: in demo mode, the first demo sign-in loads the welcome sample set if there are no runs yet."""
     desk = desk or Desk(os.environ.get("INVOICE_DESK_DB", ":memory:"), seed_vendors=True,
                         workers=max(1, int(os.environ.get("INVOICE_DESK_WORKERS") or 2)))
@@ -126,7 +129,33 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
         # replaced with the container (INVOICE_DESK_EPHEMERAL=1, set in the Dockerfile)
         ephemeral = desk.db.in_memory or os.environ.get("INVOICE_DESK_EPHEMERAL", "").strip() in ("1", "true", "yes")
         return dict(ok=True, version=__version__, demo=auth.demo, in_memory=desk.db.in_memory, engine=desk.engine,
-                    resets_on_restart=ephemeral)
+                    resets_on_restart=ephemeral, guidance=guidance_service().health())
+
+    # ---------------------------------------------------------------- guidance ("Ask the rules")
+    guidance_lock = threading.Lock()
+
+    def guidance_service() -> Guidance:
+        with guidance_lock:
+            if not hasattr(app.state, "guidance"):
+                app.state.guidance = guidance or Guidance(transport=agent_transport)
+            return app.state.guidance
+
+    @app.get("/api/guidance/status")
+    def guidance_status(user=Depends(need("viewer"))):
+        return guidance_service().status()
+
+    @app.get("/api/guidance/ask")
+    def guidance_ask(request: Request, q: str = "", lang: str | None = None, k: int = 5, mode: str = "auto", ai: bool = False,
+                     user=Depends(need("viewer"))):
+        limiter.check("guidance:" + user["sub"])
+        try:
+            out = guidance_service().ask(q, lang=lang, k=k, mode=mode, llm=llm_from(request), ai=ai)
+        except GuidanceError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        # The question itself is never written down: only its length, its language, how it was answered and how many passages.
+        desk.audit(user["sub"], "guidance.search", "", f"length={len(' '.join(q.split()))} lang={out['lang']} "
+                                                       f"mode={out['mode']}/{out['answer_mode']} results={len(out['passages'])}")
+        return out
 
     def load_demo_data(actor: str, history: bool) -> tuple[list[int], list[int]]:
         """The demo's invoices: the stored snapshot when it fits this database (finished rows in one transaction, only the

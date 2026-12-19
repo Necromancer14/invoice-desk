@@ -40,6 +40,16 @@ Constraints that shape the design (from CLAUDE.md and your brief):
 - **Gate result: the Render demo is BM25 only.** Hybrid is for hosts with about 1 GB or an embedding key. The `rag` extra becomes `onnxruntime`, `sentencepiece`, `numpy`.
 - Open licence point: the ONNX export (Xenova) has no licence tag; its MIT upstream does.
 
+### Steps 2 to 5 outcome (what was built; supersedes the step text below where they differ)
+
+- **Tests never trace.** `tests/conftest.py` forces `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` to `false` and removes the LangSmith keys before every test and after it (a test that sets `os.environ` directly can no longer leak into the next one). `tests/test_tracing_off.py` asserts it.
+- **Query stopwords.** English and Arabic lists in `guidance/stopwords.py`, applied to the BM25 query and the relevance gate only; the index text is unchanged. Switch: `RetrievalConfig.stopwords`, default on, env `INVOICE_DESK_GUIDANCE_STOPWORDS=0` turns it off. Step 8 measures it.
+- **Corpus balance.** When any guideline (pdf) passage passes the gate, at most one rules chunk is kept in the answer (`max_rules_with_guidance`). Chosen over per-corpus scoring because BM25 scores of a corpus of short rule cards and a corpus of long pages are not comparable, and a cap needs no invented calibration. Known cost: a question about a rule can see its rule chunk below guideline pages (the VAT rate check question puts it 5th).
+- **Gate.** A passage answers only if it shares a content word (after stopwords) with the question and has BM25 at least `min_bm25` (1.0) or cosine at least `min_cosine` (0.78). Both numbers are untuned guesses until step 8; the gate is weakest on a question whose only shared word is a common one (for example "check").
+- **Embeddings.** `guidance/embed.py`: `NoEmbedder`, `LocalOnnxEmbedder` (onnxruntime and sentencepiece loaded on first use; model files in `INVOICE_DESK_EMBED_MODEL_DIR` or `~/.cache/invoice-desk/multilingual-e5-small`, sha256-checked against the table above), `GeminiEmbedder` (fake transport in tests only). Vectors are float32 BLOBs in the same SQLite file (schema version 2), searched with numpy when installed and plain Python otherwise. Hybrid is RRF over 30 BM25 and 30 vector candidates. Rerank is a hook, not enabled. New extra `rag`; the Dockerfile is unchanged.
+- **Service and API.** `guidance/answer.py` (extractive default; optional AI answer, requested with `ai=true` plus a Gemini key, citations checked by code, refusal makes no model call), `guidance/service.py` (`Guidance`), `GET /api/guidance/ask`, `GET /api/guidance/status`, a `guidance` field in `/api/health`, any signed-in role, rate limit per user, audit row `guidance.search` with only length, language, mode and result count.
+- An index built by another embedder or version is never mixed: the vectors are refused and the service says so in `notes`, then answers with BM25 (or the rules corpus alone when the index cannot be read at all).
+
 Working rules for this phase: pull `dev` first (it moved: QR Phase 2 tags commit a318d42). Stage files by name only, never `git add -A` or `git add .`. Step 0 and step 1 only, then stop with the measurements report.
 
 ## What already exists and gets reused
