@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { ParamSpec, Rule, RuleTypes, RuleVersion, Severity, Simulation, Status } from "../types";
+import AskRules from "./AskRules";
 import { Empty, Err, FIELD_LABEL, Head, Modal, STATUS_LABEL, can, num, tk, useApp, useLoad, when } from "../common";
 
 const SEV: Record<Severity, string> = { reject: tk("Rejects the invoice"), review: tk("Sends it to review"), info: tk("Informational only") };
@@ -8,7 +9,7 @@ const sevClass: Record<Severity, string> = { reject: "s-rejected", review: "s-ne
 /** Parameter ids such as max_age_days, as a translatable label ("max age days"). */
 const paramLabel = (name: string) => name.replace(/_/g, " ");
 
-export default function Rules() {
+export default function Rules({ focusAsk = false }: { focusAsk?: boolean }) {
   const { t, role, toast } = useApp();
   const admin = can(role, "admin");
   const rules = useLoad(() => api<{ rules: Rule[]; version: number }>("/rules"), []);
@@ -41,6 +42,7 @@ export default function Rules() {
       <p className="page-note">{t("These include checks against ZATCA e-invoicing fields: VAT number, VAT amounts, dates (Hijri too), the QR code and UBL XML. Signatures are not verified and nothing is sent to Fatoora.")} {t("The vendor rules compare the invoice with your vendor master and purchase orders; they skip while the vendor master is empty.")}</p>
       {!admin && <div className="notice warn mb">{t("Only admins can change rules. You can read them and the history.")}</div>}
       <Err msg={rules.error || types.error} />
+      <AskRules focus={focusAsk} />
       <div className="grid g2">
         <div className="panel flush rule-list">
           {rules.data?.rules.map((r, i) => (

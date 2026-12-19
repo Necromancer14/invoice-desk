@@ -20,7 +20,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_invoice: tk("Opened the invoice"), find_vendor: tk("Looked up the vendor"), vendor_history: tk("Read the vendor's history"),
   iban_history: tk("Compared IBANs with earlier invoices"), get_po: tk("Looked up the purchase order"),
   similar_invoices: tk("Looked for similar earlier invoices"), reread: tk("Read the file again"), simulate_rule: tk("Tried a rule change (dry run)"),
-  run_checks: tk("Ran the checks"), guard: tk("Left something out"),
+  run_checks: tk("Ran the checks"), guard: tk("Left something out"), search_guidance: tk("Searched the guidance"),
 };
 const PO_STATUS: Record<string, string> = {
   found: tk("found"), not_found: tk("not found"), matched: tk("within the order"), over: tk("above the order"), closed: tk("closed"),
@@ -103,7 +103,7 @@ function FindingText({ f }: { f: Finding }) {
 /** The small label that says where an item came from. */
 const SOURCE_LABEL: Record<Source, string> = {
   invoice: tk("Invoice"), checks: tk("Checks"), vendor: tk("Vendor"), vendor_history: tk("Vendor history"), iban_history: tk("IBAN history"),
-  purchase_order: tk("Purchase order"), similar_invoices: tk("Similar invoices"), reread: tk("Read again"), rule_test: tk("Rule test"),
+  purchase_order: tk("Purchase order"), similar_invoices: tk("Similar invoices"), reread: tk("Read again"), rule_test: tk("Rule test"), guidance: tk("Guidance"),
 };
 
 /** A reason or a context item: the source label, then the text (worded here for the rule-based copilot, as sent for Gemini). */
@@ -141,6 +141,7 @@ function StepText({ s }: { s: CopilotStep }) {
     case "checks": what = t("{n} checks failed", { n: v("failed") }) + (r.on === "reread" ? " · " + t("on the re-read fields") : ""); break;
     case "dropped": what = r.what === "suggestion" ? t("A suggestion to reject became a suggestion to hold: no failed check backs it.")
       : t("A reason was left out because no failed check backs it: {text}", { text: String(r.text ?? "") }); break;
+    case "guidance": what = t("{n} passages found ({rules} from the desk's rules, {pdf} from ZATCA guidance)", { n: num(v("count")), rules: num(v("rules")), pdf: num(v("pdf")) }); break;
     case "simulated": what = t("{changed} of {checked} past decisions would change", { changed: num(v("changed")), checked: num(v("checked")) }); break;
     case "error": return <><span>{TOOL_LABEL[s.tool] ? t(TOOL_LABEL[s.tool]) : t("Asked for {tool}", { tool: own(s.tool) })}</span>
       <div className="small cp-err">{t("Not done:")} <span dir="auto">{String(r.message ?? "")}</span></div></>;
@@ -151,7 +152,7 @@ function StepText({ s }: { s: CopilotStep }) {
 
 /** The review copilot panel: what it suggests, why, and the steps it took. The reviewer still decides. */
 export default function Copilot({ run, onRun, card = false }: { run: RunDetail; onRun?: (r: RunDetail) => void; card?: boolean }) {
-  const { t, lang, role, toast } = useApp();
+  const { t, lang, role, toast, go: openPage } = useApp();
   const [list, setList] = useState<Proposal[] | null>(null);
   const [busy, setBusy] = useState<"rules" | "ai" | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -214,6 +215,7 @@ export default function Copilot({ run, onRun, card = false }: { run: RunDetail; 
         </div>
       )}
       {canAct && !gemini && <p className="muted small">{t("Investigate uses fixed checks and needs no key. With a Gemini key in Settings, Gemini can investigate too.")}</p>}
+      <p className="small"><button className="linkish" onClick={() => openPage("rules", "ask")}>{t("Search the guidance")}</button></p>
       <Err msg={err} />
     </section>
   );

@@ -13,7 +13,7 @@ import httpx
 
 from . import answer as ans
 from .embed import (Embedder, EmbedderUnavailable, GeminiEmbedder, LocalOnnxEmbedder, NoEmbedder, embed_mode, embedder_id_for)
-from .normalize import detect_lang
+from .normalize import detect_lang, tokenize
 from .retrieve import RetrievalConfig, Retriever, open_guidance
 from .store import IndexMismatch
 
@@ -97,7 +97,7 @@ class Guidance:
         except EmbedderUnavailable as exc:
             return None, f"{exc}; used BM25 only"
 
-    def search_groups(self, query: str, *, k: int = 3, llm: dict | None = None) -> dict:
+    def search_groups(self, query: str, *, k: int = 3, llm: dict | None = None, mark: bool = False) -> dict:
         """For the copilot and MCP: the passages grouped by corpus, each group ranked and gated on its own, so a question about the
         app's checks finds its rule card and a question about the regulations finds the guidelines. Nothing is generated.
         {found, lang, groups: [{corpus, passages}], note, disclaimer, notes}. Raises GuidanceError for an empty or too long query."""
@@ -114,8 +114,13 @@ class Guidance:
             res = self.retriever.search(q, k=k, mode="auto", embedder=emb, corpus=corpus)
             if res.note and res.note not in notes:
                 notes.append(res.note)
-            passages = [{key: p[key] for key in ("doc", "title", "page", "section", "snippet", "url", "flagged")}
-                        for p in ans.extractive(res, self.sources)]
+            passages = []
+            for hit, p in zip(res.passages, ans.extractive(res, self.sources)):
+                one = {key: p[key] for key in ("doc", "title", "page", "section", "snippet", "url", "flagged")}
+                if mark:    # the words of the quote that matched the question (as written), for the portal to mark; not for models
+                    want = set(hit.shared)
+                    one["matched"] = sorted({w for w in p["snippet"].split() if want & set(tokenize(w))})
+                passages.append(one)
             groups.append(dict(corpus=label, passages=passages))
         found = any(g["passages"] for g in groups)
         out = dict(found=found, lang=lang, groups=groups, disclaimer=ans.DISCLAIMER[lang], notes=notes,

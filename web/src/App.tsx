@@ -194,7 +194,7 @@ export default function App() {
       case "intake": return <Intake />;
       case "runs": return <Runs openId={route.arg ? Number(route.arg) : undefined} />;
       case "review": return <Review openId={route.arg ? Number(route.arg) : undefined} risk={route.risk} />;
-      case "rules": return <Rules />;
+      case "rules": return <Rules focusAsk={route.arg === "ask"} />;
       case "vendors": return <Vendors />;
       case "evaluation": return <Evaluation />;
       case "audit": return <Audit />;

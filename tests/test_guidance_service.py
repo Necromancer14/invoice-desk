@@ -319,6 +319,22 @@ def test_guidance_needs_a_signed_in_user_and_any_role_may_ask(api):
         assert r.status_code == 200 and r.json()["answered"] and r.json()["passages"][0]["page"] == 10
 
 
+def test_groups_endpoint_gives_two_groups_with_matched_words_and_an_audit_row_without_the_question(api):
+    h = H(api, "viewer")
+    question = "Where is the UUID stored? secret-invoice-4711"
+    out = api.get("/api/guidance/groups", params={"q": question}, headers=h).json()
+    assert out["found"] and [g["corpus"] for g in out["groups"]] == ["Invoice Desk rules", "ZATCA guidance"]
+    top = out["groups"][1]["passages"][0]
+    assert top["page"] == 10 and "UUID" in top["matched"] and all(w in top["snippet"] for w in top["matched"])
+    refused = api.get("/api/guidance/groups", params={"q": "How do I cook rice?"}, headers=h).json()
+    assert refused["found"] is False and refused["message"] and all(g["passages"] == [] for g in refused["groups"])
+    assert api.get("/api/guidance/groups", headers=h).status_code == 400
+    assert api.get("/api/guidance/groups", params={"q": "uuid"}).status_code == 401
+    rows = [r for r in api.get("/api/audit", headers=h).json() if r["action"] == "guidance.search"]
+    assert any(r["detail"].startswith(f"length={len(question)} lang=en mode=groups results=") for r in rows)
+    assert "4711" not in json.dumps(rows) and "cook" not in json.dumps(rows)
+
+
 def test_ask_errors_are_plain(api):
     h = H(api, "viewer")
     assert api.get("/api/guidance/ask", headers=h).status_code == 400

@@ -929,10 +929,12 @@ def copilot_panel(page: Page) -> None:
     fake = {"id": 999, "run_id": rid, "mode": "gemini", "model": "gemini-ui-check", "recommendation": "hold",
             "summary": {"en": "I suggest holding until the vendor confirms the new bank account.", "ar": "أقترح تعليق القرار إلى أن يؤكد المورّد الحساب البنكي الجديد."},
             "reasons": [{"source": "iban_history", "en": "The IBAN differs from the vendor master.", "ar": "الآيبان يختلف عن سجل المورّدين."}],
-            "context": [{"source": "vendor_history", "en": "One earlier invoice was rejected.", "ar": "رُفضت فاتورة سابقة واحدة."}],
+            "context": [{"source": "vendor_history", "en": "One earlier invoice was rejected.", "ar": "رُفضت فاتورة سابقة واحدة."},
+                        {"source": "guidance", "en": "The IBAN check compares against the vendor master.", "ar": "يقارن فحص الآيبان بسجل المورّدين."}],
             "finished": True, "tokens_in": 1200, "tokens_out": 90,
             "requested_by": "demo-admin", "created_at": "2026-11-10T10:00:00+00:00",
-            "steps": [{"n": 1, "tool": "get_invoice", "args": {"id": rid}, "ok": True, "ms": 3, "result": {"code": "invoice", "failed": 1}}]}
+            "steps": [{"n": 1, "tool": "get_invoice", "args": {"id": rid}, "ok": True, "ms": 3, "result": {"code": "invoice", "failed": 1}},
+                      {"n": 2, "tool": "search_guidance", "args": {}, "ok": True, "ms": 5, "result": {"code": "guidance", "count": 3, "rules": 1, "pdf": 2}}]}
     page.route(f"**/api/runs/{rid}/investigate", lambda route: route.fulfill(status=200, json=fake))
     page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
     open_tab(page, "copilot")
@@ -944,10 +946,108 @@ def copilot_panel(page: Page) -> None:
     check("copilot: Gemini items show their source label and sit under Reasons and Context",
           page.locator("#cp-reasons + .cp-findings .cp-src").inner_text() == "IBAN history"
           and "One earlier invoice was rejected" in page.locator(".cp-context").inner_text())
+    labels = page.locator(".cp-context .cp-src").all_inner_texts()
+    check("copilot: a guidance item is labelled Guidance, not Invoice", "Guidance" in labels and "Invoice" not in labels, str(labels))
+    page.locator(".cp-steps summary").first.click()
+    check("copilot: the guidance search step has its own label and counts",
+          page.locator(".cp-steps").first.inner_text().count("Searched the guidance") == 1 and "3 passages found (1 from the desk's rules, 2 from ZATCA guidance)" in page.locator(".cp-steps").first.inner_text())
     check("copilot: Gemini mode and model are labelled", "Gemini" in page.locator(".cp-mode").inner_text() and "gemini-ui-check" in page.locator(".cp-mode").inner_text())
     with_key = [u for u, k in keys if k]
     check("copilot: only the Gemini request carries the key", with_key == [f"{BASE}/api/runs/{rid}/investigate"], str(with_key))
     page.unroute_all(behavior="ignoreErrors")
+
+
+def ask_the_rules(page: Page) -> None:
+    """Ask the rules (Rules page): an answer with quoted, cited passages in two groups, the refusal state, the disclaimer,
+    keyboard use end to end, and the link from the review copilot. Uses only the rules corpus, so it needs no PDFs."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    sign_in(page, "viewer")
+    page.evaluate("location.hash = '#/rules'")
+    box = page.locator(".ask input[type=search]")
+    expect(box).to_be_visible()
+    check("ask: the disclaimer is there before any question", page.locator(".ask-disclaimer").inner_text().strip() == "Guidance, not legal advice.")
+    # keyboard only: focus the box, type, Enter
+    box.focus()
+    page.keyboard.type("What does the VAT rate check do?")
+    page.keyboard.press("Enter")
+    expect(page.locator(".ask-card").first).to_be_visible()
+    groups = page.locator(".ask-group h3").all_inner_texts()
+    check("ask: results are grouped, the desk's rules first", groups[:1] == ["Invoice Desk rules"], str(groups))
+    card = page.locator(".ask-card").first
+    text = card.inner_text()
+    check("ask: a card names the document and the section", "Invoice Desk rules" in text and "vat_rate" in text, text[:200])
+    check("ask: the quoted snippet has matched words marked", page.locator(".ask-quote mark").count() >= 1)
+    quote = card.locator(".ask-quote").inner_text()
+    check("ask: the snippet says what the check does", "VAT" in quote, quote[:160])
+    check("ask: a count is announced", re.search(r"\d+ passages found", page.locator(".ask-count").inner_text()) is not None)
+    # Tab from the box reaches Ask, then the card's buttons; Enter on "Copy citation" copies it
+    got = ""
+    for _ in range(8):
+        page.keyboard.press("Tab")
+        got = page.evaluate("document.activeElement.textContent.trim()")
+        if got == "Copy citation":
+            break
+    check("ask: Tab reaches Copy citation", got == "Copy citation", got)
+    check("ask: the focused button shows a focus ring", page.evaluate("getComputedStyle(document.activeElement).outlineStyle") != "none")
+    page.keyboard.press("Enter")
+    expect(page.locator(".toast")).to_contain_text("Citation copied")
+    copied = page.evaluate("navigator.clipboard.readText()")
+    check("ask: the copied citation names the section", "vat_rate" in copied, copied)
+    check("ask: the disclaimer is still shown with results", page.locator(".ask-disclaimer").is_visible())
+
+    box.fill("How do I cook rice?")
+    box.press("Enter")
+    expect(page.locator(".ask-none")).to_have_text("Nothing relevant found in the guidance")
+    check("ask: the refusal shows no cards and no groups", page.locator(".ask-card").count() == 0 and page.locator(".ask-group").count() == 0)
+    box.press("Escape")
+    check("ask: Escape clears the question", box.input_value() == "")
+    check("ask: the question text is not in the audit log",
+          not any("cook" in (a.get("detail") or "") for a in api(page, "GET", "/audit?action=guidance")["body"]))
+
+    # the copilot card links here and puts the cursor in the box
+    page.evaluate("localStorage.removeItem('id-token')")   # back to the role screen
+    sign_in(page, "admin")
+    load_samples(page, ["inv-083.txt"])
+    rid = api(page, "GET", "/runs?status=needs_review")["body"]["items"][0]["id"]
+    page.evaluate(f"location.hash = '#/review/{rid}'; location.reload()")
+    open_tab(page, "copilot")
+    page.locator(".copilot").get_by_role("button", name="Search the guidance").click()
+    expect(page.locator(".ask input[type=search]")).to_be_focused()
+    check("ask: the copilot link opens the Rules page with the box focused", page.evaluate("location.hash").startswith("#/rules"))
+
+
+def ask_the_rules_arabic(page: Page) -> None:
+    """Ask the rules in Arabic: the cards and the quote read right to left, the disclaimer is the agreed Arabic wording, and
+    an English question in the Arabic portal lays its results out left to right (direction follows the question's script)."""
+    sign_in(page, "reviewer", "ar")
+    page.evaluate("location.hash = '#/rules'")
+    box = page.locator(".ask input[type=search]")
+    expect(box).to_be_visible()
+    check("ask (ar): the disclaimer wording", page.locator(".ask-disclaimer").inner_text().strip() == "إرشادات وليست استشارة قانونية")
+    box.fill("ماذا يفعل فحص نسبة الضريبة؟")
+    box.press("Enter")
+    expect(page.locator(".ask-card").first).to_be_visible()
+    check("ask (ar): the results block follows the question's script (right to left)",
+          page.evaluate("getComputedStyle(document.querySelector('.ask-results')).direction") == "rtl")
+    check("ask (ar): the cards read right to left", page.evaluate("getComputedStyle(document.querySelector('.ask-card')).direction") == "rtl")
+    quote = page.locator(".ask-quote").first
+    check("ask (ar): the quoted rule text is Arabic and right to left",
+          re.search(r"[؀-ۿ]", quote.inner_text()) is not None and quote.evaluate("e => getComputedStyle(e).direction") == "rtl", quote.inner_text()[:120])
+    check("ask (ar): matched words are marked", page.locator(".ask-quote mark").count() >= 1)
+    check("ask (ar): group names are Arabic", page.locator(".ask-group h3").first.inner_text() == "قواعد مكتب الفواتير", page.locator(".ask-group h3").all_inner_texts().__str__())
+    # logical layout: the quote's accent bar is on the right edge of the quote in right to left
+    bar = quote.evaluate("e => { const s = getComputedStyle(e); return [s.borderRightWidth, s.borderLeftWidth]; }")
+    check("ask (ar): the quote's bar is on the starting (right) edge", bar[0] == "3px" and bar[1] == "0px", str(bar))
+    box.fill("How do I cook rice?")
+    box.press("Enter")
+    expect(page.locator(".ask-none")).to_have_text("لم يتم العثور على شيء ذي صلة في الإرشادات")
+    box.fill("What does the VAT rate check do?")
+    box.press("Enter")
+    expect(page.locator(".ask-card").first).to_be_visible()
+    check("ask (ar): an English question lays its results out left to right",
+          page.evaluate("getComputedStyle(document.querySelector('.ask-results')).direction") == "ltr")
+    box.fill("")
+    check("ask (ar): the Ask button is off with an empty question", page.get_by_role("button", name="اسأل", exact=True).is_disabled())
 
 
 def copilot_evaluation(page: Page) -> None:
@@ -1552,7 +1652,7 @@ def received_never_drops(page: Page) -> None:
 
 
 CHECKS = [received_never_drops, engine_label, label_placement, dashboard_polish, kpi_sparklines, chart_fits, ambient_light, hover_motion, pointer_glow, review_glow, high_risk_link, app_layout, mixed_direction, reasons_in_arabic, review_badge, waking_screen, rule_with_open_limit, error_messages, damaged_file, provider_failure, xml_reads_as_an_invoice,
-          vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, copilot_evaluation]
+          vendors_and_risk, click_to_highlight, review_motion, phone_review, demo_start, review_layout, dashboard_layout, runs_sorting, run_timeline, wrongly_built_qr, copilot_panel, ask_the_rules, ask_the_rules_arabic, copilot_evaluation]
 
 if __name__ == "__main__":
     with sync_playwright() as pw:

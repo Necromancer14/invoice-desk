@@ -50,6 +50,14 @@ Constraints that shape the design (from CLAUDE.md and your brief):
 - **Service and API.** `guidance/answer.py` (extractive default; optional AI answer, requested with `ai=true` plus a Gemini key, citations checked by code, refusal makes no model call), `guidance/service.py` (`Guidance`), `GET /api/guidance/ask`, `GET /api/guidance/status`, a `guidance` field in `/api/health`, any signed-in role, rate limit per user, audit row `guidance.search` with only length, language, mode and result count.
 - An index built by another embedder or version is never mixed: the vectors are refused and the service says so in `notes`, then answers with BM25 (or the rules corpus alone when the index cannot be read at all).
 
+### Step 7 outcome (portal)
+
+- **Panel** `web/src/views/AskRules.tsx` on the Rules page, above the rule list; the review copilot card has a "Search the guidance" link to `#/rules/ask`, which focuses the question box. It calls a new `GET /api/guidance/groups` (any signed-in role, rate limited, audit row `length=… lang=… mode=groups results=…`, no query text), which is `Guidance.search_groups(..., mark=True)`: two groups, "Invoice Desk rules" and "ZATCA guidance", each ranked and gated on its own. `mark=True` adds `matched`, the snippet's words that matched the question, so the portal marks them (copilot and MCP results do not carry it).
+- Cards show document, page, section, the verbatim quote with matched words marked, an official-source link when the manifest has one, and copy citation. "Nothing relevant found in the guidance" replaces the groups on a refusal. The disclaimer is always shown, in the portal's language. The results block takes its direction from the question's script; quotes use `dir="auto"`.
+- Copilot proposals: source label "Guidance" (`guidance`), step label "Searched the guidance" with the counts of passages.
+- **Known limitation: retrieval stays same-language.** Both language PDFs are indexed, but an Arabic question matches Arabic text and an English question English text; there is no cross-language retrieval. A question in one language will not find a passage that exists only in the other.
+- **Known weakness seen in the screenshots:** a rule card's quote is the single line with the most shared words, so for "What does the VAT rate check do?" the card for `vat_rate` quotes its title line ("VAT rate") rather than the line that says what it does. Step 8 or a later pass can prefer the description line for rule cards.
+
 Working rules for this phase: pull `dev` first (it moved: QR Phase 2 tags commit a318d42). Stage files by name only, never `git add -A` or `git add .`. Step 0 and step 1 only, then stop with the measurements report.
 
 ## What already exists and gets reused

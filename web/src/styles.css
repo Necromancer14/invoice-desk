@@ -991,3 +991,16 @@ tbody tr.rowglow:hover td { background: transparent; }
   :is(.btn, .chip, .roles button):is(:hover, :active) { transform: none !important; }
   .spinner { border-top-color: var(--line-strong); border-inline-start-color: var(--brand); }
 }
+
+/* Ask the rules (Rules page): logical properties only, so the cards mirror in right-to-left */
+.ask { margin-bottom: var(--s5); display: flex; flex-direction: column; gap: var(--s3); }
+.ask > h2 { margin-bottom: 0; }
+.ask-form { display: flex; align-items: flex-end; gap: var(--s2); }
+.ask-group { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+.ask-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.ask-card { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
+.ask-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); }
+.ask-quote { margin: 0; padding-inline-start: var(--s3); border-inline-start: 3px solid var(--line-strong); color: var(--ink); font-size: var(--t-md); line-height: 1.6; }
+.ask-quote mark { background: var(--warn-bg); color: inherit; border-bottom: 2px solid var(--hl); border-radius: 2px; padding: 0 1px; }
+.ask-count:empty { display: none; }
+.ask-disclaimer { margin: 0; }

@@ -157,6 +157,18 @@ def create_app(desk: Desk | None = None, auth: Auth | None = None, rate_limit: i
                                                        f"mode={out['mode']}/{out['answer_mode']} results={len(out['passages'])}")
         return out
 
+    @app.get("/api/guidance/groups")
+    def guidance_groups(request: Request, q: str = "", k: int = 3, user=Depends(need("viewer"))):
+        """The portal's panel: passages in two groups (the desk's rules, ZATCA guidance), each ranked on its own."""
+        limiter.check("guidance:" + user["sub"])
+        try:
+            out = guidance_service().search_groups(q, k=k, llm=llm_from(request), mark=True)
+        except GuidanceError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        desk.audit(user["sub"], "guidance.search", "", f"length={len(' '.join(q.split()))} lang={out['lang']} mode=groups "
+                                                       f"results={sum(len(g['passages']) for g in out['groups'])}")
+        return out
+
     def load_demo_data(actor: str, history: bool) -> tuple[list[int], list[int]]:
         """The demo's invoices: the stored snapshot when it fits this database (finished rows in one transaction, only the
         review queue goes through the engine), otherwise the plan through the engine. Returns (run ids, welcome set ids)."""

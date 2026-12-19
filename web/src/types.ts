@@ -81,7 +81,15 @@ export type Recommendation = "approve" | "reject" | "hold";
 /** A finding of the rule-based copilot (and the guard note in Gemini mode): a code the portal words, plus its values. */
 export interface Finding { code: string; effect: "reject" | "hold" | "info"; runs?: number[]; [k: string]: unknown }
 /** Where an item of the finding came from. Shown as a small label; tool names never appear in the text. */
-export type Source = "invoice" | "checks" | "vendor" | "vendor_history" | "iban_history" | "purchase_order" | "similar_invoices" | "reread" | "rule_test";
+export type Source = "invoice" | "checks" | "vendor" | "vendor_history" | "iban_history" | "purchase_order" | "similar_invoices" | "reread" | "rule_test" | "guidance";
+
+/** One passage from "Ask the rules". `matched` are the words of the snippet that matched the question, as written. */
+export interface GuidancePassage {
+  doc: string; title: string; page: number | null; section: string; snippet: string; url: string | null; flagged: boolean; matched?: string[];
+}
+export interface GuidanceGroups {
+  found: boolean; lang: "en" | "ar"; groups: { corpus: string; passages: GuidancePassage[] }[]; disclaimer: string; notes: string[]; message?: string;
+}
 /** One reason or context item: the rule-based copilot sends a code the portal words, Gemini sends its own English and Arabic text. */
 export type Item = { source: Source; effect?: "reject" | "hold" | "info"; runs?: number[]; [k: string]: unknown } & ({ code: string } | { en: string; ar: string });
 export interface CopilotStep {
